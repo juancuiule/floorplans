@@ -83,6 +83,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `panel` | Breaks and fixes a layout file by hand (saving pauses, then resumes) and checks the edit bar clears the panel on a phone. |
 | `shortcuts` | Every documented keyboard shortcut does what the shortcuts popover says. |
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
+| `edit-step` | A change draws one frame and re-renders only the items it touched, and that frame has the shadows, a pendant's cord and the TV's video in place. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
 

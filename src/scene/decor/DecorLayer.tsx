@@ -1,7 +1,7 @@
 import type { CameraControls } from '@react-three/drei'
 import { paintAt } from '../../decor/paint'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { followLead } from '../../decor/arrange'
 import { editRefs, useEdit } from '../../decor/edit'
@@ -358,7 +358,10 @@ export function DecorLayer() {
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
   const controls = useThree((s) => s.controls) as unknown as CameraControls | null
   const gl = useThree((s) => s.gl)
-  useEffect(() => requestShadowUpdate(), [items])
+  // One frame is enough: this runs after the effects of every item below, so the scene is
+  // already as it should be. What arrives later (an artwork's image) or keeps moving
+  // (a desk changing height) asks for its own.
+  useEffect(() => requestShadowUpdate(1), [items])
 
   // End a drag wherever the pointer is released.
   useEffect(() => {
@@ -413,7 +416,8 @@ export function DecorLayer() {
   )
 }
 
-function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
+/** Memoized: an edit makes new objects only for the items it changes, so a drag re-renders those and no others. */
+const DecorNode = memo(function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
   const ref = useRef<THREE.Group>(null)
   const host = 'host' in item ? item.host : undefined
   const wallMounted = mountOf(item) === 'wall'
@@ -448,7 +452,7 @@ function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
       )}
     </group>
   )
-}
+})
 
 /** A thin box around an item, drawn in world space over everything. */
 function OutlineBox({

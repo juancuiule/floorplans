@@ -292,6 +292,7 @@ function TvVideo({
     invalidate()
   }, [url, playerH, invalidate])
 
+  // After the frame is drawn (the composer renders at priority 1): what moved this frame is in place by then.
   useFrame(({ camera }) => {
     const g = group.current
     const n = nodes.current
@@ -334,7 +335,7 @@ function TvVideo({
       shown.current = visible
       n.inner.style.visibility = visible ? 'visible' : 'hidden'
     }
-  })
+  }, 2)
 
   return <group ref={group} position={position} userData={{ noMerge: true }} />
 }
