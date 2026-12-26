@@ -46,7 +46,7 @@ Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
 | `GET /api/spaces/<s>/plans/<p>/layouts` | List layouts (main first; `?all=1` includes `e2e*`/`test*` files). |
 | `POST` · `PATCH` · `DELETE …/layouts[?file=<slug>]` | Save a new layout (`{ name, data? \| from? }`) · rename · delete a named one. |
 | `GET` · `POST /api/spaces/<s>/artwork[?name=…]` | List the space's images · upload one (raw body). |
-| `GET /api/spaces/<s>/artwork/<name>` | One image. |
+| `GET /api/spaces/<s>/artwork/<name>` | One image. Browsers keep it for an hour, then ask again with its etag (the file's size and time) and get a 304 unless the file changed. |
 | `…/references[/<name>]` | The same for floor plan images traced in the editor (kept apart from the artwork). |
 | `GET /api/image?url=<link>` | A remote image for the TV screen (public http(s) only, 15 MB). |
 

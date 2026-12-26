@@ -1,10 +1,11 @@
 import { Effect } from 'effect'
-import { HttpServerResponse } from 'effect/http'
+import { HttpPlatform, HttpServerResponse } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 import { Api } from './api.ts'
 import { RemoteImages } from './imageProxy.ts'
 import { Layouts } from './layouts.ts'
 import { Libraries } from './library.ts'
+import { revalidated } from './revalidate.ts'
 import { Spaces } from './storage.ts'
 
 export const TemplatesHandlers = HttpApiBuilder.group(
@@ -77,17 +78,19 @@ export const LibraryHandlers = HttpApiBuilder.group(
   'library',
   Effect.fn(function* (handlers) {
     const libraries = yield* Libraries
+    const platform = yield* HttpPlatform.HttpPlatform
     return handlers.handleAll({
       listImages: ({ params }) => libraries.list(params.space, params.library),
       uploadImage: ({ params, query, payload }) => libraries.upload(params.space, params.library, query.name, payload),
       readImage: ({ params }) =>
         libraries.read(params.space, params.library, params.name).pipe(
-          Effect.map(({ type, body }) =>
-            HttpServerResponse.uint8Array(body, {
-              contentType: type,
-              headers: { 'cache-control': 'max-age=3600' },
-            }),
+          // Streamed from disk, with an etag from the file's size and time.
+          Effect.flatMap(({ type, file }) =>
+            platform
+              .fileResponse(file, { contentType: type, headers: { 'cache-control': 'max-age=3600' } })
+              .pipe(Effect.orDie),
           ),
+          Effect.flatMap(revalidated),
         ),
     })
   }),
