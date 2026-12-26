@@ -118,7 +118,11 @@ test('a new space, a plan drawn from scratch, opened in 3D', async ({ page }) =>
   })
 
   await test.step('another space sees none of it', async () => {
-    const res = await fetch(`${BASE_URL}/api/spaces`, { method: 'POST', body: JSON.stringify({ name: 'Other' }) })
+    const res = await fetch(`${BASE_URL}/api/spaces`, {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Other' }),
+      headers: { 'Content-Type': 'application/json' },
+    })
     const { id } = await res.json()
     const other = await (await fetch(`${BASE_URL}/api/spaces/${id}`)).json()
     expect(other.plans).toEqual([])

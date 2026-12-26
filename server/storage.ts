@@ -15,6 +15,7 @@ import { ServerConfig } from './config.ts'
 //   <dataDir>/spaces/<space>/plans/<plan>.plan.json
 //   <dataDir>/spaces/<space>/layouts/<plan>/decor*.json  decor.json is the plan's main layout
 //   <dataDir>/spaces/<space>/artwork/*
+//   <dataDir>/spaces/<space>/thumbnails/*              cache of small artwork images (server/thumbnails.ts)
 //   <dataDir>/spaces/<space>/references/*              floor plan images traced in the editor
 //
 // Templates are the example workspaces in examples/ (docs/adr/0009): a new plan

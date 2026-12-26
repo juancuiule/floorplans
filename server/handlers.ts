@@ -6,6 +6,7 @@ import { RemoteImages } from './imageProxy.ts'
 import { Layouts } from './layouts.ts'
 import { Libraries } from './library.ts'
 import { Spaces } from './storage.ts'
+import { Thumbnails } from './thumbnails.ts'
 
 export const TemplatesHandlers = HttpApiBuilder.group(
   Api,
@@ -77,15 +78,43 @@ export const LibraryHandlers = HttpApiBuilder.group(
   'library',
   Effect.fn(function* (handlers) {
     const libraries = yield* Libraries
+    const thumbnails = yield* Thumbnails
+    const listArtwork = (space: string) =>
+      libraries.list(space, 'artwork').pipe(Effect.flatMap((images) => thumbnails.addTo(space, images)))
     return handlers.handleAll({
-      listImages: ({ params }) => libraries.list(params.space, params.library),
-      uploadImage: ({ params, query, payload }) => libraries.upload(params.space, params.library, query.name, payload),
+      listImages: ({ params }) =>
+        params.library === 'artwork' ? listArtwork(params.space) : libraries.list(params.space, params.library),
+      uploadImage: ({ params, query, payload }) =>
+        libraries.upload(params.space, params.library, query.name, payload).pipe(
+          // Listing has the new image's thumbnail made, for the next time the library opens.
+          Effect.tap(() => (params.library === 'artwork' ? listArtwork(params.space) : Effect.void)),
+        ),
       readImage: ({ params }) =>
         libraries.read(params.space, params.library, params.name).pipe(
           Effect.map(({ type, body }) =>
             HttpServerResponse.uint8Array(body, {
               contentType: type,
               headers: { 'cache-control': 'max-age=3600' },
+            }),
+          ),
+        ),
+    })
+  }),
+)
+
+export const ThumbnailsHandlers = HttpApiBuilder.group(
+  Api,
+  'thumbnails',
+  Effect.fn(function* (handlers) {
+    const thumbnails = yield* Thumbnails
+    return handlers.handleAll({
+      readThumbnail: ({ params }) =>
+        thumbnails.read(params.space, params.thumbnail).pipe(
+          Effect.map((body) =>
+            HttpServerResponse.uint8Array(body, {
+              contentType: 'image/webp',
+              // Another version of the image has a thumbnail with another name.
+              headers: { 'cache-control': 'max-age=31536000, immutable' },
             }),
           ),
         ),

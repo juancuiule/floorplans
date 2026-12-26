@@ -92,6 +92,9 @@ const Thumb = memo(function Thumb({
   onPick: (url: string, el: HTMLImageElement | null) => void
 }) {
   const [loaded, setLoaded] = useState(false)
+  /** The thumbnail did not load (its image was just replaced, say): show the image itself. */
+  const [broken, setBroken] = useState(false)
+  const small = broken ? undefined : img.thumbnail
   const ref = useRef<HTMLImageElement>(null)
   return (
     <li>
@@ -102,7 +105,17 @@ const Thumb = memo(function Thumb({
         aria-label={`Hang ${img.name}`}
         onClick={() => onPick(img.url, ref.current)}
       >
-        <img ref={ref} src={img.url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} />
+        <img
+          ref={ref}
+          src={small ?? img.url}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          // A few KB each, or they would wait for every full-size image the scene is loading.
+          fetchPriority={small ? 'high' : undefined}
+          onLoad={() => setLoaded(true)}
+          onError={() => setBroken(true)}
+        />
       </button>
     </li>
   )

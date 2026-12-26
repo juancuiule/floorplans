@@ -9,6 +9,8 @@ export type { LayoutInfo }
 export interface LibraryImage {
   name: string
   url: string
+  /** A small version for the panel, when the server has one ready. What is hung is always `url`. */
+  thumbnail?: string
 }
 
 /** A request the server answered with an error, or did not answer. */

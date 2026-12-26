@@ -36,6 +36,9 @@
     "three": "^0.186.1",
     "zustand": "^5.0.15"
   },
+  "optionalDependencies": {
+    "sharp": "0.35.6"
+  },
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "^24.13.3",
