@@ -750,7 +750,7 @@ const BEAD = new THREE.IcosahedronGeometry(0.0075, 0).scale(1, 1.5, 1)
 function beadStrand(b: Bucket, r: Rand, start: THREE.Vector3, out: THREE.Vector3, length: number) {
   const dir = out.clone().setY(0).normalize()
   const steps = Math.round(length / 0.012)
-  // A plant has thousands of beads, so a strand is written as one geometry rather than merged from one per bead.
+  // A plant has hundreds of beads, so a strand is written as one geometry rather than merged from one per bead.
   const { position, normal, uv } = BEAD.attributes
   const floats = position.array.length
   const beads = steps * 3
