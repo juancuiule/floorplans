@@ -147,7 +147,8 @@ describe('thumbnails', () => {
     await artwork('cut.png', noise.subarray(0, noise.length / 2))
     await artwork('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')
     await artwork('huge.png', await picture(9000, 9000).png().toBuffer())
-    for (const name of ['broken.png', 'cut.png', 'drawing.png', 'huge.png']) {
+    await artwork('huge.avif', await picture(4100, 4100).avif({ effort: 0 }).toBuffer())
+    for (const name of ['broken.png', 'cut.png', 'drawing.png', 'huge.png', 'huge.avif']) {
       const res = await get(name, { redirect: 'manual' })
       expect([name, res.status, res.headers.get('location')]).toEqual([
         name,

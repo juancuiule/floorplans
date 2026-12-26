@@ -14,8 +14,10 @@ import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 const SHORT_SIDE = 256
 /** Long side of very elongated images, which would otherwise come out several thousand pixels long. */
 const MAX_LONG_SIDE = 1024
-/** Decoding can take 4 bytes per pixel: 256 MB at this limit, which a 50-megapixel phone photo is under. */
+/** Up to 200 MB of memory to decode (an interlaced PNG); a 50-megapixel phone photo is under it. */
 const MAX_PIXELS = 64_000_000
+/** AVIF takes far more memory: 300 MB at this limit. Bigger ones are small files anyway, sent as they are. */
+const MAX_AVIF_PIXELS = 16_000_000
 /** Images decoded at once. A Raspberry Pi has 4 cores, and requests other than thumbnails need some. */
 const MAX_JOBS = Math.min(2, availableParallelism())
 /** The formats the library takes. Everything else sharp could open (SVG, PDF…) stays blocked. */
@@ -40,7 +42,9 @@ async function shrink(file: string): Promise<Uint8Array> {
   const sharp = await (sharpModule ??= loadSharp())
   // 'error' refuses files cut short (one still being copied in), which would be cached half gray.
   const image = sharp(file, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
-  const { width, height } = (await image.metadata()).autoOrient
+  const { format, autoOrient } = await image.metadata()
+  const { width, height } = autoOrient
+  if (format === 'heif' && width * height > MAX_AVIF_PIXELS) throw new Error(`AVIF too large: ${width}×${height}`)
   const scale = Math.min(1, SHORT_SIDE / Math.min(width, height), MAX_LONG_SIDE / Math.max(width, height))
   return image
     .autoOrient()
@@ -111,7 +115,8 @@ export class Thumbnails extends Context.Service<
           // Detached: whoever asked first may leave while others wait for it.
           yield* Effect.tryPromise({ try: () => shrink(original), catch: (cause) => new NoThumbnail({ cause }) }).pipe(
             Effect.tap((body) => keep(dir, key, thumbnail, body)),
-            slots.withPermit,
+            // An AVIF is decoded alone, for its memory.
+            slots.withPermits(/\.avif$/i.test(name) ? MAX_JOBS : 1),
             Effect.ensuring(Effect.sync(() => jobs.delete(file))),
             Deferred.into(job),
             Effect.forkDetach,
