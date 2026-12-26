@@ -630,12 +630,11 @@ export function buildPlant(
         const sub = buildPlant(pick.species, 'clay', `${seed}-${i}`)
         const f = d / 2 / POT_SIZES[pick.species].r
         for (const part of sub.parts) {
-          const g = part.geometry.clone()
+          const g = part.geometry
           g.rotateY(r() * Math.PI * 2)
           g.scale(f, f, f)
           g.translate(x + d / 2, 0, z)
           b.add(part.mat, g)
-          part.geometry.dispose()
         }
         x += d + 0.012
       }
@@ -744,10 +743,21 @@ export function buildPlant(
   return { parts: b.parts(), height }
 }
 
+/** One fat leaf of a strand: copied into every strand, never drawn itself. */
+const BEAD = new THREE.IcosahedronGeometry(0.0075, 0).scale(1, 1.5, 1)
+
 /** A strand of fat bead leaves falling from `start`, first outward along `out`, then down. */
 function beadStrand(b: Bucket, r: Rand, start: THREE.Vector3, out: THREE.Vector3, length: number) {
   const dir = out.clone().setY(0).normalize()
   const steps = Math.round(length / 0.012)
+  // A plant has thousands of beads, so a strand is written as one geometry rather than merged from one per bead.
+  const { position, normal, uv } = BEAD.attributes
+  const floats = position.array.length
+  const beads = steps * 3
+  const positions = new Float32Array(beads * floats)
+  const normals = new Float32Array(beads * floats)
+  const uvs = new Float32Array(beads * uv.array.length)
+  let n = 0
   for (let s = 0; s < steps; s++) {
     const t = s / steps
     const p = start
@@ -756,12 +766,24 @@ function beadStrand(b: Bucket, r: Rand, start: THREE.Vector3, out: THREE.Vector3
       .add(new THREE.Vector3(0, -length * t, 0))
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + s * 0.9
-      const g = new THREE.IcosahedronGeometry(0.0075, 0)
-      g.scale(1, 1.5, 1)
-      g.translate(p.x + Math.cos(a) * 0.008, p.y, p.z + Math.sin(a) * 0.008)
-      b.add('succulent', g)
+      const x = p.x + Math.cos(a) * 0.008
+      const z = p.z + Math.sin(a) * 0.008
+      const at = n * floats
+      for (let i = 0; i < floats; i += 3) {
+        positions[at + i] = position.array[i] + x
+        positions[at + i + 1] = position.array[i + 1] + p.y
+        positions[at + i + 2] = position.array[i + 2] + z
+      }
+      normals.set(normal.array, at)
+      uvs.set(uv.array, n * uv.array.length)
+      n++
     }
   }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+  b.add('succulent', g)
   void r
 }
 
