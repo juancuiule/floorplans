@@ -108,6 +108,8 @@ sequenceDiagram
 
 The canvas renders on demand, shadow maps update only on request, and static geometry is merged per material ([ADR 0006](adr/0006-render-on-demand.md)). Code that changes the scene outside React must call `invalidate()`; code that moves geometry must call `requestShadowUpdate()`.
 
+three.js builds the number of lights into the shaders of every lit material, so one more lit lamp can mean a new set of shader programs and a page that stands still while they build. A lamp or downlight therefore mounts its light with `visible={false}`, and `src/scene/NightLights.tsx` alone lights it in the evening: it rounds the count up with spare black lights and has the next set of programs built while nothing is being drawn. A new kind of lit decor does the same.
+
 Walls come from the active shell ([ADR 0008](adr/0008-structure-as-layout-data.md)), never the plan's shell directly. Decor models are parametric components ([ADR 0007](adr/0007-parametric-furniture.md)).
 
 ## Testing

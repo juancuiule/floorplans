@@ -22,6 +22,7 @@ import { Ceilings, Floors } from './Floors'
 import { Fixtures } from './Fixtures'
 import { Labels } from './Labels'
 import { Measure } from './Measure'
+import { NightLights } from './NightLights'
 import { Walk } from './Walk'
 import { Walls } from './Walls'
 
@@ -221,8 +222,7 @@ function Lights() {
         shadow-bias={-0.0004}
         shadow-normalBias={0.02}
       />
-      {evening &&
-        downlights &&
+      {downlights &&
         project.objects
           .filter((o) => o.type === 'downlight')
           .map((o) => <Downlight key={o.id} at={ceilingFitting(o.position, structure)} />)}
@@ -231,7 +231,7 @@ function Lights() {
   )
 }
 
-/** Warm recessed spot pointing straight down. */
+/** Warm recessed spot pointing straight down. <NightLights> lights it. */
 function Downlight({ at }: { at: Vec3 }) {
   const scene = useThree((s) => s.scene)
   const target = useMemo(() => new THREE.Object3D(), [])
@@ -242,6 +242,7 @@ function Downlight({ at }: { at: Vec3 }) {
   }, [scene, target, at])
   return (
     <spotLight
+      visible={false}
       position={[at[0], at[1] - 0.02, at[2]]}
       target={target}
       angle={0.85}
@@ -265,7 +266,9 @@ export function Scene() {
         if (!d.movingId && !v.walking && !v.tool) d.select(null)
       }}
       frameloop="demand"
-      shadows
+      // What plain `shadows` ends up as: three.js swaps the soft filter it asks for on the first
+      // shadow render, which would build every shader again.
+      shadows="percentage"
       // Every pixel pays for N8AO, SMAA and tone mapping; past 1.5x the extra
       // sharpness is hard to see and costs ~1.8x the fill of 1.5x.
       dpr={[1, 1.5]}
@@ -283,6 +286,7 @@ export function Scene() {
         {/* Decor is a surface too: plants on the desk, lamps on shelves. */}
         <DecorLayer />
       </SurfaceEvents>
+      <NightLights />
       <Labels />
       <CameraRig />
       <Walk />

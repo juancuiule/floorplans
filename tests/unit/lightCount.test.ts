@@ -1,0 +1,54 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { nightLightsIn, quickToBuild, shaderLights, STEP } from '../../src/scene/lightCount'
+
+const CARD = 1024
+
+describe('shaderLights', () => {
+  it('stays the same while lamps come and go within a step', () => {
+    const count = (points: number) => shaderLights({ spots: 5, points }, CARD)
+    expect(count(1)).toEqual(count(STEP))
+    expect(count(STEP + 1)).toEqual(count(2 * STEP))
+    expect(count(STEP).points).toBe(STEP)
+  })
+
+  it('adds no spare lights to a home without lamps', () => {
+    expect(shaderLights({ spots: 5, points: 0 }, CARD)).toEqual({ spots: 5, points: 0 })
+    expect(shaderLights({ spots: 0, points: 0 }, CARD)).toEqual({ spots: 0, points: 0 })
+  })
+
+  it('leaves a home of 50 rooms with a lamp in each whole', () => {
+    expect(shaderLights({ spots: 50, points: 50 }, CARD)).toEqual({ spots: 50, points: 50 })
+  })
+
+  it('stays under what the graphics card can link, keeping some of each', () => {
+    const { spots, points } = shaderLights({ spots: 150, points: 116 }, CARD)
+    expect(spots * 7 + points * 4).toBeLessThan(CARD)
+    expect(spots).toBeGreaterThan(30)
+    expect(points).toBeGreaterThan(20)
+    expect(points % STEP).toBe(0)
+  })
+})
+
+describe('quickToBuild', () => {
+  it('covers 20 rooms, not 50', () => {
+    expect(quickToBuild({ spots: 20, points: 16 })).toBe(true)
+    expect(quickToBuild({ spots: 50, points: 40 })).toBe(false)
+  })
+})
+
+describe('nightLightsIn', () => {
+  it('finds unlit lights, but not those inside something hidden or left out', () => {
+    const scene = new THREE.Scene()
+    const [shown, draft, spares] = [new THREE.Group(), new THREE.Group(), new THREE.Group()]
+    scene.add(shown, draft, spares)
+    const lamp = new THREE.PointLight()
+    const downlight = new THREE.SpotLight()
+    lamp.visible = downlight.visible = false
+    shown.add(lamp, downlight)
+    draft.add(new THREE.PointLight())
+    draft.visible = false
+    spares.add(new THREE.PointLight())
+    expect(nightLightsIn(scene, spares)).toEqual({ spots: [downlight], points: [lamp] })
+  })
+})

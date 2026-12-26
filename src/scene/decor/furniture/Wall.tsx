@@ -2,7 +2,6 @@ import { invalidate, useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { FurnitureItem } from '../../../model/decor'
-import { useView } from '../../../store'
 import { MATS, potMaterial } from '../plantMaterials'
 import { buildPlant, seeded } from '../plantGeometry'
 import { B, Rod } from './common'
@@ -106,7 +105,6 @@ export function UpperCabinets({ item }: { item: FurnitureItem }) {
   const [w, h, d] = item.size
   const body = mat(item.finish.body)
   const steel = mat(item.finish.metal, 'metal')
-  const evening = useView((s) => s.lighting === 'evening')
   const glassKind = String(item.options.glass ?? 'reeded')
   const glass = useMemo(() => {
     const map = reededTexture(glassKind)
@@ -169,9 +167,14 @@ export function UpperCabinets({ item }: { item: FurnitureItem }) {
           <mesh position={[0, -0.004, d - 0.04]} material={ledMat}>
             <boxGeometry args={[w - 0.06, 0.006, 0.012]} />
           </mesh>
-          {evening && (
-            <pointLight position={[0, -0.12, d - 0.05]} intensity={1.2} distance={2.2} decay={2} color="#ffe2b8" />
-          )}
+          <pointLight
+            visible={false}
+            position={[0, -0.12, d - 0.05]}
+            intensity={1.2}
+            distance={2.2}
+            decay={2}
+            color="#ffe2b8"
+          />
         </group>
       )}
     </group>
