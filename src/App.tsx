@@ -5,6 +5,8 @@ import { useDecor } from './decor/store'
 import { Scene } from './scene/Scene'
 import { DecorPanel } from './ui/DecorPanel'
 import { EditBar } from './ui/EditBar'
+import { LoadFailed } from './ui/LoadFailed'
+import { SaveNotice } from './ui/SaveNotice'
 import { SpaceHud } from './ui/SpaceTools'
 import { Toolbar } from './ui/Toolbar'
 import { useEditShortcuts } from './ui/useEditShortcuts'
@@ -41,6 +43,7 @@ function Marquee() {
 
 export default function App() {
   const moving = useDecor((s) => (s.isDraft ? s.items.find((i) => i.id === s.movingId) : undefined))
+  const failed = useDecor((s) => s.saveStatus === 'load-failed')
   const invalid = useEdit((s) => s.invalid !== null)
   useEditShortcuts()
   useEffect(() => {
@@ -50,18 +53,22 @@ export default function App() {
   }, [])
 
   return (
-    <div className={`app${moving ? ' placing' : ''}`}>
-      <Scene />
-      <Toolbar />
-      <DecorPanel />
-      <EditBar />
-      <SpaceHud />
-      <Marquee />
-      {moving && (
-        <div className="hint" role="status">
-          {invalid ? INVALID_HINTS[mountOf(moving)] : HINTS[mountOf(moving)]} · <kbd>Esc</kbd> to cancel
-        </div>
-      )}
-    </div>
+    <>
+      <div className={`app${moving ? ' placing' : ''}`} inert={failed}>
+        <Scene />
+        <Toolbar />
+        <DecorPanel />
+        <EditBar />
+        <SpaceHud />
+        <SaveNotice />
+        <Marquee />
+        {moving && (
+          <div className="hint" role="status">
+            {invalid ? INVALID_HINTS[mountOf(moving)] : HINTS[mountOf(moving)]} · <kbd>Esc</kbd> to cancel
+          </div>
+        )}
+      </div>
+      {failed && <LoadFailed what="layout" retry={() => useDecor.getState().load()} />}
+    </>
   )
 }

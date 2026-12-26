@@ -1,0 +1,63 @@
+/* Changes that are not saved yet, and a layout or page that did not load. */
+
+.save-notice {
+  position: absolute;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  z-index: 20;
+  display: grid;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 2 * var(--gutter)));
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.save-notice .banner {
+  box-shadow: var(--shadow);
+}
+
+.save-notice .icon-btn {
+  flex: none;
+  margin: -6px -6px -6px 0;
+}
+
+@media (max-width: 800px) {
+  /* Above the panel, which is a bottom sheet here, and the placement hint. */
+  .save-notice {
+    bottom: calc(min(52dvh, 560px) + 76px);
+  }
+
+  [data-panel-closed] .save-notice {
+    bottom: 68px;
+  }
+}
+
+.load-failed {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: var(--gutter);
+  background: var(--bg);
+  font-size: 14px;
+  text-align: center;
+}
+
+.load-failed h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.load-failed p {
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+
+.load-failed .btn {
+  margin: 4px;
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}

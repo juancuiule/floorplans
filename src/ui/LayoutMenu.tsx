@@ -129,7 +129,7 @@ function LayoutsPopover({ onClose }: { onClose: () => void }) {
   if (!rows.some((l) => l.slug === layout))
     rows.push({ slug: layout, name: displayName(layout, layoutName), items: itemCount, updated: '', plan: plan.id })
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     try {
       await fn()
