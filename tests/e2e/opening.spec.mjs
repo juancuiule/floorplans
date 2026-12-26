@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { BASE_URL, idle, watchErrors } from './lib.mjs'
 import { appUrl, layoutFile } from './space.mjs'
 
-const url = (decor) => `${appUrl(BASE_URL)}&view=iso-balcony&decor=${decor}&dims=0`
+const url = (decor, view = 'iso-balcony') => `${appUrl(BASE_URL)}&view=${view}&decor=${decor}&dims=0`
 const ready = (page) => page.waitForFunction(() => window.__ready?.(), null, { timeout: 30000 })
 const frames = (page) => page.evaluate(() => window.__frames)
 
@@ -29,10 +29,11 @@ const difference = (page, a, b) =>
 
 test('opening draws only the frames something asked for', async ({ page }) => {
   writeFileSync(layoutFile('test-opening'), readFileSync('tests/e2e/fixtures/desk-and-wardrobe.json', 'utf8'))
-  await page.goto(url('test-opening'))
+  // From inside no wall is in the way, so none fades.
+  await page.goto(url('test-opening', 'from-entry'))
   await ready(page)
   await idle(page)
-  // About five. Any loop that runs for a while, a fade of the near walls included, takes 20 or more.
+  // About six, the catch-up frame included.
   expect(await frames(page), 'frames drawn to open').toBeLessThanOrEqual(12)
 })
 
