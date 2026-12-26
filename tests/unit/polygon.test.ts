@@ -80,7 +80,7 @@ describe('polygons', () => {
   })
 
   it('finds overlaps, but not shared edges', () => {
-    expect(overlaps(L, rectPoints([3, 0, 6, 2]))).toBe(false)
-    expect(overlaps(L, rectPoints([2, 0, 6, 1]))).toBe(true)
+    expect(overlaps(rectangles(L), [[3, 0, 6, 2]])).toBe(false)
+    expect(overlaps(rectangles(L), [[2, 0, 6, 1]])).toBe(true)
   })
 })

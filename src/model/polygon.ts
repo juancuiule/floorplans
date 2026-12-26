@@ -107,13 +107,10 @@ export function rectangles(points: Vec2[]): Rect[] {
   return out.sort((a, b) => size(b) - size(a))
 }
 
-/** Rooms that overlap: share floor, not just an edge. */
-export function overlaps(a: Vec2[], b: Vec2[]): boolean {
-  for (const r of rectangles(a))
-    for (const s of rectangles(b)) {
-      const w = Math.min(r[2], s[2]) - Math.max(r[0], s[0])
-      const h = Math.min(r[3], s[3]) - Math.max(r[1], s[1])
-      if (w > EPS && h > EPS) return true
-    }
-  return false
-}
+/** Whether two sets of rectangles share floor, not just an edge. */
+export const overlaps = (as: Rect[], bs: Rect[]): boolean =>
+  as.some((a) =>
+    bs.some(
+      (b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > EPS && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > EPS,
+    ),
+  )
