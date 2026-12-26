@@ -12,11 +12,13 @@ import {
   PlansHandlers,
   SpacesHandlers,
   TemplatesHandlers,
+  ThumbnailsHandlers,
 } from './handlers.ts'
 import { RemoteImages } from './imageProxy.ts'
 import { Layouts } from './layouts.ts'
 import { Libraries, MAX_UPLOAD } from './library.ts'
 import { Spaces } from './storage.ts'
+import { Thumbnails } from './thumbnails.ts'
 
 // How the API is wired: services first (they need ServerConfig, FileSystem,
 // Path and HttpClient from whoever embeds this), then the endpoint handlers,
@@ -26,6 +28,7 @@ export const ServicesLive = Layer.mergeAll(
   // The same Spaces.layer instance provided twice is built once and shared.
   Layouts.layer.pipe(Layer.provide(Spaces.layer)),
   Libraries.layer.pipe(Layer.provide(Spaces.layer)),
+  Thumbnails.layer.pipe(Layer.provide(Spaces.layer)),
   RemoteImages.layer,
 )
 
@@ -35,6 +38,7 @@ const HandlersLive = Layer.mergeAll(
   PlansHandlers,
   LayoutsHandlers,
   LibraryHandlers,
+  ThumbnailsHandlers,
   ImagesHandlers,
 )
 

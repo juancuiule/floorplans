@@ -6,6 +6,7 @@ import { RemoteImages } from './imageProxy.ts'
 import { Layouts } from './layouts.ts'
 import { Libraries } from './library.ts'
 import { Spaces } from './storage.ts'
+import { Thumbnails } from './thumbnails.ts'
 
 export const TemplatesHandlers = HttpApiBuilder.group(
   Api,
@@ -87,6 +88,32 @@ export const LibraryHandlers = HttpApiBuilder.group(
               contentType: type,
               headers: { 'cache-control': 'max-age=3600' },
             }),
+          ),
+        ),
+    })
+  }),
+)
+
+export const ThumbnailsHandlers = HttpApiBuilder.group(
+  Api,
+  'thumbnails',
+  Effect.fn(function* (handlers) {
+    const spaces = yield* Spaces
+    const thumbnails = yield* Thumbnails
+    return handlers.handleAll({
+      readThumbnail: ({ params }) =>
+        thumbnails.read(params.space, params.name).pipe(
+          Effect.map((body) =>
+            HttpServerResponse.uint8Array(body, {
+              contentType: 'image/webp',
+              headers: { 'cache-control': 'max-age=3600' },
+            }),
+          ),
+          // The browser may still be able to show what sharp could not decode.
+          Effect.catchTag('NoThumbnail', (e) =>
+            Effect.logWarning('No thumbnail, sending the original', e.cause).pipe(
+              Effect.as(HttpServerResponse.redirect(spaces.imageUrl(params.space, params.name))),
+            ),
           ),
         ),
     })

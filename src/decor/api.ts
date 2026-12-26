@@ -113,6 +113,9 @@ export async function listArtwork(): Promise<LibraryImage[] | null> {
   }
 }
 
+/** The URL of a small version of a library image, for the panel; what is hung keeps the image's own. */
+export const thumbnailUrl = (img: LibraryImage) => `${img.url}/thumbnail`
+
 export const uploadArtwork = (file: File) =>
   call<LibraryImage>(`${spaceBase()}/artwork?name=${encodeURIComponent(file.name)}`, {
     method: 'POST',

@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef, useState } from 'react'
 import { FRAME_COLORS, SIZE_PRESETS } from '../decor/catalog'
-import type { LibraryImage } from '../decor/api'
+import { thumbnailUrl, type LibraryImage } from '../decor/api'
 import { newId } from '../decor/clone'
 import { useDecor } from '../decor/store'
 import { matches } from './format'
@@ -102,7 +102,16 @@ const Thumb = memo(function Thumb({
         aria-label={`Hang ${img.name}`}
         onClick={() => onPick(img.url, ref.current)}
       >
-        <img ref={ref} src={img.url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} />
+        {/* High priority: a few KB each, or they would wait for every full-size image the scene is loading. */}
+        <img
+          ref={ref}
+          src={thumbnailUrl(img)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          fetchPriority="high"
+          onLoad={() => setLoaded(true)}
+        />
       </button>
     </li>
   )

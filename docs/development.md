@@ -7,7 +7,7 @@
 | `src/main.tsx` | Startup: which page the URL is, and for the 3D app, fetching and opening its plan before the app loads. |
 | `src/pages/` | The pages around the 3D app: home, a space's plans, and the floor plan editor (`floorplan/`). |
 | `examples/<name>/` | Example workspaces, offered as templates and importable as spaces: `workspace.json`, `plans/<id>.plan.json` (type in `src/model/plan.ts`), `layouts/decor*.json`, `artwork/`. |
-| `storage/` | Everyone's spaces (`FLOORPLAN_DATA`, git-ignored): `spaces/<id>/` with `space.json`, `plans/`, `layouts/<plan>/`, `artwork/`. |
+| `storage/` | Everyone's spaces (`FLOORPLAN_DATA`, git-ignored): `spaces/<id>/` with `space.json`, `plans/`, `layouts/<plan>/`, `artwork/`, `thumbnails/` (a cache, safe to delete). |
 | `src/project/` | The launch options read from the URL (`launch.ts`), the open plan (`plan.ts`), and everything derived from it: the active shell after walls are removed (`structure.ts`), finishes applied to materials, camera sides, defaults for what the plan leaves out (`derived.ts`). |
 | `src/model/` | Data types: plan geometry (`types.ts`, `plan.ts`), decor items (`decor.ts`), finishes and structure choices, the floor plan sketch and `planFromSketch` (`sketch.ts`), validation. |
 | `src/decor/` | Decor logic without React: the store and the modules behind it (API client, undo history, saving, the layout file format), placement and wall snapping, smart guides, selection, arranging, the catalogs of plants and lamps (`catalog.ts`) and furniture (`furnitureCatalog.ts`, with one file per group in `furniture/`). |
@@ -47,6 +47,7 @@ Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
 | `POST` · `PATCH` · `DELETE …/layouts[?file=<slug>]` | Save a new layout (`{ name, data? \| from? }`) · rename · delete a named one. |
 | `GET` · `POST /api/spaces/<s>/artwork[?name=…]` | List the space's images · upload one (raw body). |
 | `GET /api/spaces/<s>/artwork/<name>` | One image. |
+| `GET /api/spaces/<s>/artwork/<name>/thumbnail` | A small WebP of it for the library panel, made on first request and kept in the space's `thumbnails/`. |
 | `…/references[/<name>]` | The same for floor plan images traced in the editor (kept apart from the artwork). |
 | `GET /api/image?url=<link>` | A remote image for the TV screen (public http(s) only, 15 MB). |
 

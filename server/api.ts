@@ -23,6 +23,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/ht
 //   GET    /api/spaces/<s>/artwork                     the space's image library
 //   POST   /api/spaces/<s>/artwork?name=               upload one image (raw body)
 //   GET    /api/spaces/<s>/artwork/<name>              one image
+//   GET    /api/spaces/<s>/artwork/<name>/thumbnail    a small WebP of it, for the artwork library panel
 //   …/references[/<name>]                             the same for floor plan images traced in the editor
 //   GET    /api/image?url=<link>                       a remote image for the TV screen
 
@@ -281,6 +282,17 @@ export class LibraryApiGroup extends HttpApiGroup.make('library')
   )
   .prefix('/api') {}
 
+export class ThumbnailsApiGroup extends HttpApiGroup.make('thumbnails')
+  // Answers with a WebP, or redirects to the image itself when no thumbnail can be made of it.
+  .add(
+    HttpApiEndpoint.get('readThumbnail', '/spaces/:space/artwork/:name/thumbnail', {
+      params: { space: Id, name: Schema.String },
+      success: ImageBytes,
+      error: NotFound,
+    }),
+  )
+  .prefix('/api') {}
+
 export class ImagesApiGroup extends HttpApiGroup.make('images')
   .add(
     HttpApiEndpoint.get('fetchImage', '/image', {
@@ -297,4 +309,5 @@ export class Api extends HttpApi.make('floorplan')
   .add(PlansApiGroup)
   .add(LayoutsApiGroup)
   .add(LibraryApiGroup)
+  .add(ThumbnailsApiGroup)
   .add(ImagesApiGroup) {}
