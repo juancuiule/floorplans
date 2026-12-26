@@ -77,6 +77,26 @@ const json = (body: unknown, method = 'POST'): RequestInit => ({
 })
 const plant = { kind: 'plant', id: 'p1', species: 'monstera', pot: 'ceramic', at: [4, 0, 1], rotation: 0, scale: 1 }
 
+describe('writes to one layout at the same time', () => {
+  it('are done one after the other: the file is always one of them, whole, also to who reads it meanwhile', async () => {
+    const put = (body: string) =>
+      fetch(`${P()}/decor`, { method: 'PUT', body, headers: { 'Content-Type': 'application/json' } })
+    const text = (n: number, x: number) =>
+      JSON.stringify({ version: 1, items: Array.from({ length: n }, () => ({ ...plant, at: [x, 0, 1] })) }, null, 2) +
+      '\n'
+    const large = text(6000, 1)
+    const small = text(1, 2)
+    await put(small)
+    for (let round = 0; round < 8; round++) {
+      const writes = Promise.all([put(large), put(small), put(large)])
+      const reads = await Promise.all(Array.from({ length: 6 }, async () => (await fetch(`${P()}/decor`)).text()))
+      await writes
+      for (const seen of [...reads, await fs.readFile(file(null), 'utf8')])
+        expect([large, small].includes(seen)).toBe(true)
+    }
+  })
+})
+
 describe('routing', () => {
   it('passes non-API requests on, and 404s unknown routes', async () => {
     expect((await fetch(`${base}/index.html`)).status).toBe(418)

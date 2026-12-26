@@ -69,6 +69,10 @@ _Avoid_: decor file, arrangement, variant, scene
 The layout a plan opens with, shown as "Current". It can be renamed but not deleted.
 _Avoid_: default layout
 
+**Unsaved copy**:
+The edits of a layout the server does not have yet, kept in the browser until it does.
+_Avoid_: draft (that is a decor item being placed), backup
+
 **Slug**:
 A layout's identity: lowercase letters, digits and dashes, derived from its name.
 

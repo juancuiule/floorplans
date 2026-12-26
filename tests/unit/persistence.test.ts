@@ -12,7 +12,7 @@ describe('saver', () => {
   afterEach(() => vi.useRealTimers())
 
   it('writes the last change once changes pause', async () => {
-    const s = createSaver(write, 400)
+    const s = createSaver({ write, delayMs: 400 })
     s.change('a', 'main')
     await vi.advanceTimersByTimeAsync(200)
     s.change('b', 'main')
@@ -23,7 +23,7 @@ describe('saver', () => {
   })
 
   it('does not write what is already on disk, and drops a pending write that goes back to it', async () => {
-    const s = createSaver(write)
+    const s = createSaver({ write })
     s.synced('disk')
     s.change('edited', 'main')
     s.change('disk', 'main')
@@ -32,7 +32,7 @@ describe('saver', () => {
   })
 
   it('flush writes a pending change right away', async () => {
-    const s = createSaver(write)
+    const s = createSaver({ write })
     s.change('a', 'main')
     await s.flush()
     expect(writes).toEqual(['a'])
@@ -41,7 +41,7 @@ describe('saver', () => {
   })
 
   it('recognizes its own writes and the loaded file, not other text', async () => {
-    const s = createSaver(write)
+    const s = createSaver({ write })
     s.synced('loaded')
     s.change('one', 'main')
     await s.flush()
@@ -54,17 +54,54 @@ describe('saver', () => {
   })
 
   it('writes to the layout the change was made in', async () => {
-    const s = createSaver(write)
+    const s = createSaver({ write })
     s.change('a', 'other')
     await s.flush()
     expect(writes).toEqual(['other:a'])
   })
 
   it('synced cancels a pending write', async () => {
-    const s = createSaver(write)
+    const s = createSaver({ write })
     s.change('a', 'main')
     s.synced('from disk')
     await vi.runAllTimersAsync()
     expect(writes).toEqual([])
+  })
+
+  it('waits longer after each failed write, up to half a minute, and starts over once one arrives', async () => {
+    const times: number[] = []
+    let fail = true
+    const s = createSaver<string>({
+      write: async () => {
+        times.push(Date.now())
+        if (fail) throw new Error('offline')
+      },
+    })
+    const start = Date.now()
+    s.change('a', 'main')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(times.map((t) => (t - start - 400) / 1000)).toEqual([0, 1, 3, 7, 15, 31, 61, 91])
+    fail = false
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(s.unsaved()).toBeNull()
+    fail = true
+    times.length = 0
+    s.change('b', 'main')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(times).toHaveLength(2)
+  })
+
+  it('says a write is late when it takes long, even before it fails', async () => {
+    const late: boolean[] = []
+    let done = () => {}
+    const s = createSaver<string>({ write: () => new Promise((r) => (done = r)), onLate: (l) => late.push(l) })
+    s.change('a', 'main')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(late).toEqual([])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(late).toEqual([true])
+    done()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(late).toEqual([true, false])
   })
 })

@@ -56,12 +56,13 @@ The decor store delegates to modules with small interfaces, each testable alone:
 
 | Module | Interface | Hides |
 |---|---|---|
-| `decor/api.ts` | `readLayout`, `writeLayout`, `listLayouts`, `uploadArtwork`… | Routes, query strings, telling a static build (no API) from a broken file. |
+| `decor/api.ts` | `readLayout`, `writeLayout`, `listLayouts`, `uploadArtwork`… | Routes, query strings, telling a static build (no API) from a broken file and from a load that failed. |
 | `decor/history.ts` | `createHistory()`: `record(snapshot, merge)`, `undo`, `redo`, `reset` | Merging steps by key or gesture, the step limit, dropping a gesture that went nowhere. |
-| `decor/persistence.ts` | `createSaver()`: `change`, `flush`, `synced`, `isOwn` | Debouncing, skipping writes of what is on disk, recognizing this tab's own writes when the file watcher echoes them. |
+| `decor/persistence.ts` | `createSaver()`: `change`, `flush`, `synced`, `isOwn`… | Debouncing, one write at a time, trying failed ones again, skipping writes of what is on disk, recognizing this tab's own writes when the file watcher echoes them. |
+| `decor/unsaved.ts` | `createUnsavedCopies()`: `keep`, `find`, `drop` | Edits kept in browser storage until the server has them, and whether the file changed since ([ADR 0013](adr/0013-unsaved-edits-stay-in-the-browser.md)). |
 | `decor/layoutFile.ts` | `serialize`, `namesOf` | The file format's optional fields. |
 
-Every write to the store goes through one `set(change, merge)`: it carries what rests on moved pieces and says how the change merges into history. Two subscribers do the rest: one records history, one saves while `saveStatus` is `'ok'`.
+Every write to the store goes through one `set(change, merge)`: it carries what rests on moved pieces and says how the change merges into history. Two subscribers do the rest: one records history, one saves while `saveStatus` is `'ok'`, and only to the file the store's content was read from (`source` in `store.ts`): while a layout loads, or when that failed, nothing can be saved.
 
 Components subscribe to the narrowest slice they need, so dragging an item re-renders the inspector for that item and nothing else in the panel.
 
@@ -94,7 +95,7 @@ sequenceDiagram
 1. **Pointer.** `DecorLayer` raycasts the scene, finds the surface under the pointer and asks `decor/placement.ts` where the item would go there, then `decor/guides.ts` for smart-guide snapping.
 2. **Store.** The store writes the new items. Every write passes through `carry()`, so things resting on a moved piece move with it.
 3. **History.** A subscriber compares the committed layout with the last snapshot and pushes or merges an undo entry ([ADR 0005](adr/0005-undo-by-snapshots.md)).
-4. **Save.** Another subscriber serializes the committed layout ([ADR 0003](adr/0003-layout-file-format.md)) and saves it after a short pause.
+4. **Save.** Another subscriber serializes the committed layout ([ADR 0003](adr/0003-layout-file-format.md)) and saves it after a short pause. A save that fails is tried again until it arrives, with a notice meanwhile; when the page goes away first, the layout is kept in browser storage and taken up the next time it opens.
 5. **Echo.** The dev server's file watcher announces the change to every tab. A tab ignores its own writes and reloads anyone else's, so a hand edit to the file shows up live.
 
 ## Startup
@@ -102,7 +103,7 @@ sequenceDiagram
 1. `src/project/launch.ts` reads the URL parameters once into checked launch options (`?space`, `?plan`, `?decor`, `?view`, `?sun`, `?cam`…), so a URL can reproduce a view exactly; the screenshot scripts rely on this.
 2. `src/main.tsx` picks the page: home without `?space`, the space's plans without `?plan`, the floor plan editor with `?edit=floorplan`. For the 3D app it fetches the plan, opens it (`project/plan.ts`, checked by `model/validate.ts`: a broken plan shows every problem listed), points the API client at the space and plan, and only then imports `App`. `project/derived.ts` computes cameras, bounds and defaults from the plan.
 3. Stores initialize from the launch options and browser storage.
-4. `App` mounts the scene and the panel and calls `useDecor.load()`, which fetches the layout and checks it against the catalogs (`decor/validateLayout.ts`). Without the API the app starts empty and says saving is unavailable; with an invalid file it keeps what is on screen, pauses saving and says what is wrong.
+4. `App` mounts the scene and the panel and calls `useDecor.load()`, which fetches the layout and checks it against the catalogs (`decor/validateLayout.ts`). When the layout cannot be read the app says so and offers to try again. Without the API (a static build) it starts empty and says saving is unavailable; with an invalid file it keeps what is on screen, pauses saving and says what is wrong.
 
 ## Rendering
 

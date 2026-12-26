@@ -5,6 +5,7 @@ import { readPlan, setScope } from './decor/api'
 import { launch } from './project/launch'
 import { openPlan } from './project/plan'
 import { rememberSpace } from './pages/recent'
+import { LoadFailed } from './ui/LoadFailed'
 
 // Startup: the URL says which page this is (docs/adr/0010). The 3D app needs its
 // plan before its modules load, since many of them read it when imported
@@ -46,4 +47,8 @@ async function start() {
   show(<App />)
 }
 
-void start()
+start().catch((e: unknown) => {
+  // A part of the app did not arrive. Browsers may remember a failed import, so only a reload tries again.
+  console.error(e)
+  show(<LoadFailed what="page" retry={() => window.location.reload()} />)
+})

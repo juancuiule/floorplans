@@ -5,8 +5,17 @@ import { migrateAccent, paintFaces } from '../project/paintFaces'
 import { plan } from '../project/plan'
 import { isPlaced, type DecorFile, type DecorItem, type DecorKind } from '../model/decor'
 import { DEFAULT_FINISHES, normalizeFinishes, type Finishes } from '../model/finishes'
+import { MAIN_NAME } from '../model/layoutNames'
 import type { Vec3 } from '../model/types'
-import { listArtwork, readLayout, readLayoutText, uploadArtwork, writeLayout, type LibraryImage } from './api'
+import {
+  createLayout,
+  listArtwork,
+  readLayout,
+  readLayoutText,
+  uploadArtwork,
+  writeLayout,
+  type LibraryImage,
+} from './api'
 import { copyOffset, followLead, rotateAround, sameWall, type Patches } from './arrange'
 import { carry } from './carry'
 import { cloneSet, membersOf, newGroupId } from './clone'
@@ -17,6 +26,7 @@ import { namesOf, serialize } from './layoutFile'
 import { createSaver } from './persistence'
 import { mountOf, placeAt, slidesOnFloor } from './placement'
 import { settleMoved } from './rest'
+import { createUnsavedCopies } from './unsaved'
 import { validateLayout } from './validateLayout'
 
 // The open layout: its decor items, finishes and groups, the selection, and the
@@ -33,12 +43,15 @@ export type PanelTab = 'furniture' | 'artwork' | 'plants' | 'lights' | 'room'
  * Whether changes are being saved. 'no-api': there is no dev server to save to
  * (a static build). 'broken-file': the file on disk is not a layout, so saving
  * pauses until it is fixed rather than overwrite the fix in progress.
+ * 'load-failed': the layout could not be read, so what is on screen is not it
+ * and nothing is saved until a new try opens it.
  */
-export type SaveStatus = 'ok' | 'no-api' | 'broken-file'
+export type SaveStatus = 'ok' | 'no-api' | 'broken-file' | 'load-failed'
 
 export const SAVE_STATUS_MESSAGE: Record<Exclude<SaveStatus, 'ok'>, string> = {
   'no-api': 'Saving is only available while running the dev server.',
   'broken-file': 'Saving paused: the layout file on disk is not a valid layout. Fix it and this tab reloads it.',
+  'load-failed': 'This layout could not be loaded.',
 }
 
 interface DecorState {
@@ -47,6 +60,10 @@ interface DecorState {
   saveStatus: SaveStatus
   /** With saveStatus 'broken-file': what is wrong with the file, for the person fixing it. */
   fileProblem: string | null
+  /** The last changes have not reached the server for a while; they are tried again until they do. */
+  saveLate: boolean
+  /** Unsaved changes found no room in a layout changed elsewhere since: the layout they were kept as. */
+  keptAs: string | null
   /** The primary selected item: the one last clicked, shown in the inspector. */
   selectedId: string | null
   /** Every selected item (includes selectedId); more than one is a multi-selection. */
@@ -130,19 +147,30 @@ interface DecorState {
   renameGroup: (groupId: string, name: string) => void
   setTab: (tab: PanelTab) => void
   setFinishes: (patch: Partial<Finishes>) => void
-  /** Saves what is pending, then loads another layout (fresh undo history). The URL follows. */
-  switchLayout: (slug: string | null) => Promise<void>
+  /**
+   * Saves what is pending, then loads another layout (fresh undo history). The
+   * URL follows. Stays (false) when the changes to this one cannot be saved.
+   */
+  switchLayout: (slug: string | null) => Promise<boolean>
   /** Flips between this layout and compareWith. */
   toggleCompare: () => Promise<void>
   setCompareWith: (slug: string | null | undefined) => void
-  /** After a rename on the server: the new slug and name of the open layout. */
-  renamed: (slug: string | null, name: string) => void
+  /** After a rename on the server: the new slug and name of the open layout, and the state it was renamed in. */
+  renamed: (slug: string | null, name: string, from: DecorState) => void
+  dismissKept: () => void
 }
 
 /** The open plan's main layout ("Current"), decor.json in the plan's layouts folder. */
 export const MAIN_SLUG: string | null = null
 
 let decorFile = launch.layout ?? MAIN_SLUG
+
+/**
+ * The layout file the store's content was read from: the only one it may be
+ * saved to. Null while a layout loads and when that failed, so what is then on
+ * screen (nothing, or the layout before) can never replace a saved layout.
+ */
+let source: { slug: string | null } | null = null
 
 /** What is saved: a new item still following the pointer is left out; a relocated one keeps its old spot. */
 export function committedItems(s: Pick<DecorState, 'items' | 'isDraft' | 'movingId' | 'backup'>): DecorItem[] {
@@ -155,10 +183,46 @@ type Change = Partial<DecorState> | ((s: DecorState) => Partial<DecorState>)
 const snapshotOf = (s: DecorState): Snapshot => ({ items: committedItems(s), finishes: s.finishes })
 
 const history = createHistory({ items: [], finishes: DEFAULT_FINISHES })
-const saver = createSaver<string | null>((body, slug) => writeLayout(slug, body))
+const unsavedCopies = createUnsavedCopies(launch.space, plan.id)
 
-/** Writes a pending (debounced) save right away; resolves once it is on disk. */
+/** Someone else changed the file while this tab's changes were waiting to be saved. */
+class ChangedElsewhere extends Error {}
+
+const saver = createSaver<string | null>({
+  write: async (body, slug, { retry, leaving }) => {
+    if (retry) {
+      // The failed write may have arrived all the same; and by now, so may someone else's.
+      const text = await readLayoutText(slug)
+      if (text === body) return
+      if (!saver.known().includes(text)) throw new ChangedElsewhere()
+    }
+    await writeLayout(slug, body, leaving)
+  },
+  onLate: (saveLate) => useDecor.setState({ saveLate }),
+  onSaved: (slug) => unsavedCopies.drop(slug),
+  onFailed: (unsaved, error) => {
+    const kept = unsavedCopies.keep(unsaved, saver.known())
+    // Loading finds the copy just kept, and makes it a layout of its own.
+    if (kept && error instanceof ChangedElsewhere) void useDecor.getState().load()
+  },
+})
+
+/** Writes a pending (debounced) save right away; resolves once it is on disk (true) or failed (false). */
 export const flushSave = () => saver.flush()
+
+/** Runs a request that moves the open layout's file, with no save under way meanwhile. */
+export const withoutSaving = saver.alone
+
+/** The parts of a layout file the store holds, with what the file leaves out filled in. */
+function contentOf(data: DecorFile) {
+  return {
+    items: data.items ?? [],
+    // A layout from before per-face paint: its accent wall becomes a painted face.
+    finishes: migrateAccent(normalizeFinishes(data.finishes, plan), paintFaces(shell.walls), shell.walls),
+    layoutName: typeof data.name === 'string' ? data.name : '',
+    groupNames: namesOf(data.groups),
+  }
+}
 
 /** Merge key for the next write through `set`; read once by the history subscriber. */
 let nextMerge: MergeKey = null
@@ -166,6 +230,8 @@ let nextMerge: MergeKey = null
 let gesture: number | null = null
 let gestureCount = 0
 let clipboard: DecorItem[] | null = null
+/** Counts loads: only the last one started may finish. */
+let loads = 0
 
 const HEX = /^#[0-9a-f]{6}$/i
 /**
@@ -269,6 +335,8 @@ export const useDecor = create<DecorState>((rawSet, get) => {
     loaded: false,
     saveStatus: 'ok',
     fileProblem: null,
+    saveLate: false,
+    keptAs: null,
     selectedId: null,
     selectedIds: [],
     groupNames: {},
@@ -289,15 +357,20 @@ export const useDecor = create<DecorState>((rawSet, get) => {
 
     load: async () => {
       const file = decorFile
+      const turn = ++loads
+      source = null
+      saver.cancel()
+      await saver.idle()
       const read = await readLayout(file)
-      // Switched again while this was loading: the newer load wins.
-      if (file !== decorFile) return
+      // Loaded again (or switched) while this was loading: the newer load wins.
+      if (turn !== loads) return
       if (!read.ok) {
         // Without an API, start empty and do not persist. With a broken file (a
         // hand edit half done), keep what is on screen and do not overwrite it;
-        // fixing the file reloads it.
+        // fixing the file reloads it. A failed load shows as one (ui/LoadFailed)
+        // until another try succeeds.
         rawSet({
-          loaded: true,
+          loaded: read.reason !== 'load-failed',
           saveStatus: read.reason,
           fileProblem: read.reason === 'broken-file' ? 'not valid JSON' : null,
         })
@@ -309,12 +382,29 @@ export const useDecor = create<DecorState>((rawSet, get) => {
         rawSet({ loaded: true, saveStatus: 'broken-file', fileProblem: problems[0] + more })
         return
       }
-      const data = read.json as DecorFile
-      const items = data.items ?? []
-      // A layout from before per-face paint: its accent wall becomes a painted face.
-      const finishes = migrateAccent(normalizeFinishes(data.finishes, plan), paintFaces(shell.walls), shell.walls)
-      const layoutName = typeof data.name === 'string' ? data.name : ''
-      const groupNames = namesOf(data.groups)
+      const saved = contentOf(read.json as DecorFile)
+      let content = saved
+      // Changes this browser could not save the last time: take them up where
+      // they were left, unless the file changed since. Then they become a layout
+      // of their own, so neither version is lost.
+      const unsaved = unsavedCopies.find(file, read.text)
+      if (unsaved && unsaved.body !== read.text) {
+        const data = JSON.parse(unsaved.body) as DecorFile
+        if (unsaved.upToDate && !validateLayout(data).length) content = contentOf(data)
+        else {
+          const name = `${(saved.layoutName || (file ?? MAIN_NAME)).slice(0, 40)} (unsaved changes)`
+          try {
+            await createLayout(name, data)
+          } catch {
+            if (turn === loads) rawSet({ loaded: false, saveStatus: 'load-failed', fileProblem: null })
+            return
+          }
+          unsavedCopies.drop(file)
+          rawSet({ keptAs: name })
+          if (turn !== loads) return
+        }
+      }
+      const { items, finishes, layoutName, groupNames } = content
       // Keep the item under the pointer when the file is reloaded mid-placement.
       const { movingId, isDraft, selectedId: prevId, selectedIds: prevIds } = get()
       const moving = isDraft ? get().items.find((i) => i.id === movingId) : undefined
@@ -322,7 +412,8 @@ export const useDecor = create<DecorState>((rawSet, get) => {
       const ids = new Set(next.map((i) => i.id))
       const selectedIds = prevIds.filter((id) => ids.has(id))
       const selectedId = prevId && ids.has(prevId) ? prevId : (selectedIds.at(-1) ?? null)
-      saver.synced(serialize(items, finishes, layoutName, groupNames))
+      saver.synced(serialize(saved.items, saved.finishes, saved.layoutName, saved.groupNames), read.text)
+      source = { slug: file }
       rawSet({
         items: next,
         loaded: true,
@@ -338,6 +429,7 @@ export const useDecor = create<DecorState>((rawSet, get) => {
       // A file loaded from disk starts a fresh history: undo never reverts someone else's edit.
       history.reset(snapshotOf(get()))
       syncFlags()
+      if (!saver.unsaved()) unsavedCopies.drop(file)
     },
 
     refreshLibrary: async () => {
@@ -578,30 +670,36 @@ export const useDecor = create<DecorState>((rawSet, get) => {
     },
     switchLayout: async (slug) => {
       const from = decorFile
-      if (slug === from) return
+      if (slug === from) return true
       const s = get()
       if (s.movingId) s.cancelPlacing()
       // Layouts copied from each other share item ids: start the other one with nothing selected.
       set({ selectedId: null, selectedIds: [] })
-      await flushSave()
+      if (!(await flushSave())) return false
       decorFile = slug
+      source = null
       showLayoutInUrl(decorFile)
       set({ layout: slug, compareWith: from })
       await get().load()
+      return true
     },
     toggleCompare: async () => {
       const other = get().compareWith
       if (other !== undefined) await get().switchLayout(other)
     },
     setCompareWith: (compareWith) => set({ compareWith }),
-    renamed: (slug, name) => {
+    dismissKept: () => rawSet({ keptAs: null }),
+    renamed: (slug, name, from) => {
       if (slug !== decorFile) {
         decorFile = slug
         showLayoutInUrl(decorFile)
       }
-      // The server already wrote the new name: do not write it again.
-      const s = get()
-      saver.synced(serialize(committedItems(s), s.finishes, name, s.groupNames))
+      // The server already wrote the new name: do not write it again, only what changed during the rename.
+      if (source) {
+        source = { slug }
+        saver.synced(serialize(committedItems(from), from.finishes, name, from.groupNames))
+        lastSerialized = null
+      }
       set({ layout: slug, layoutName: name })
     },
   }
@@ -621,25 +719,49 @@ useDecor.subscribe((s) => {
 let lastSerialized: { items: DecorItem[]; finishes: Finishes; name: string; groups: Record<string, string> } | null =
   null
 useDecor.subscribe((s) => {
-  if (!s.loaded || s.saveStatus !== 'ok') return
+  if (!s.loaded || s.saveStatus !== 'ok' || !source) return
   const items = committedItems(s)
   const l = lastSerialized
   if (l && l.items === items && l.finishes === s.finishes && l.name === s.layoutName && l.groups === s.groupNames)
     return
   lastSerialized = { items, finishes: s.finishes, name: s.layoutName, groups: s.groupNames }
-  saver.change(serialize(items, s.finishes, s.layoutName, s.groupNames), decorFile)
+  saver.change(serialize(items, s.finishes, s.layoutName, s.groupNames), source.slug)
 })
+
+// The page is going away, or may be (a phone kills hidden tabs without a word):
+// keep what is not saved yet in the browser, which cannot fail for being large
+// or late, and try to save it all the same.
+if (typeof window !== 'undefined') {
+  const keep = () => {
+    const unsaved = saver.unsaved()
+    return !unsaved || unsavedCopies.keep(unsaved, saver.known())
+  }
+  const leave = () => {
+    keep()
+    void saver.flush({ leaving: true })
+  }
+  const back = () => {
+    if (useDecor.getState().saveStatus === 'load-failed') void useDecor.getState().load()
+    else saver.retry()
+  }
+  window.addEventListener('pagehide', leave)
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? leave() : back()))
+  window.addEventListener('online', back)
+  // Only when the browser would not keep them is there a reason to stop and ask.
+  window.addEventListener('beforeunload', (e) => {
+    if (!keep()) e.preventDefault()
+  })
+}
 
 // Someone (another tab, an editor, Claude) changed the file on disk: reload it
 // unless it is what this tab just wrote.
 if (import.meta.hot) {
   import.meta.hot.on('decor:changed', async (data: { space: string; plan: string; file: string | null }) => {
     if (data.space !== launch.space || data.plan !== plan.id || (data.file ?? null) !== (decorFile ?? null)) return
-    const text = await readLayoutText(decorFile)
+    const text = await readLayoutText(decorFile).catch(() => null)
     // While saving is paused any good version is news, even the one last loaded.
     const paused = useDecor.getState().saveStatus !== 'ok'
     if (text === null || (!paused && saver.isOwn(text))) return
-    saver.cancel()
     await useDecor.getState().load()
   })
 }
