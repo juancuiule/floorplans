@@ -1,4 +1,4 @@
-import { area, boundsOf, contains, edgesOf, isRectilinear, overlaps, simplify } from '../../model/polygon'
+import { area, boundsOf, contains, edgesOf, isRectilinear, overlaps, rectangles, simplify } from '../../model/polygon'
 import type { OpeningKind, ReferenceImage, Sketch, SketchOpening, SketchRoom } from '../../model/sketch'
 import type { Rect, Vec2 } from '../../model/types'
 
@@ -255,16 +255,29 @@ const spanOf = (a: Vec2, b: Vec2, alongX: boolean) => {
 const sound = (points: Vec2[]) =>
   isRectilinear(points) && edgesOf(points).every(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.05)
 
+/** The page and the canvas ask about the same rooms on every change, and hover asks again about unchanged ones. */
+const overlappingIn = new WeakMap<SketchRoom[], readonly string[]>()
+
 /** Rooms that overlap another room (sharing an edge is fine; sharing floor is not). */
-export function overlapping(rooms: SketchRoom[]): string[] {
-  const out = new Set<string>()
-  for (let i = 0; i < rooms.length; i++)
-    for (let j = i + 1; j < rooms.length; j++)
-      if (overlaps(rooms[i].points, rooms[j].points)) {
-        out.add(rooms[i].id)
-        out.add(rooms[j].id)
-      }
-  return [...out]
+export function overlapping(rooms: SketchRoom[]): readonly string[] {
+  const known = overlappingIn.get(rooms)
+  if (known) return known
+  const floors = rooms.map(({ points }, i) => ({ i, points, bounds: boundsOf(points), rects: null as Rect[] | null }))
+  // Swept from low x to high: past a room's far side, no later room can reach it.
+  floors.sort((a, b) => a.bounds[0] - b.bounds[0])
+  const pairs: [number, number][] = []
+  for (const [n, a] of floors.entries())
+    for (let m = n + 1; m < floors.length && a.bounds[2] - floors[m].bounds[0] > EPS; m++) {
+      const b = floors[m]
+      if (!overlaps([a.bounds], [b.bounds])) continue
+      if (overlaps((a.rects ??= rectangles(a.points)), (b.rects ??= rectangles(b.points))))
+        pairs.push(a.i < b.i ? [a.i, b.i] : [b.i, a.i])
+    }
+  // Listed in drawing order, whatever order the sweep met them in.
+  pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1])
+  const found = [...new Set(pairs.flat().map((i) => rooms[i].id))]
+  overlappingIn.set(rooms, found)
+  return found
 }
 
 /** The room under a point; the smallest wins where they nest. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRectilinear, rectPoints } from '../../src/model/polygon'
+import { isRectilinear, overlaps, rectangles, rectPoints } from '../../src/model/polygon'
 import type { ReferenceImage, SketchRoom } from '../../src/model/sketch'
 import type { Vec2 } from '../../src/model/types'
 import {
@@ -112,9 +112,75 @@ describe('floor plan editing', () => {
 
   it('finds rooms that overlap, but not rooms that only share a wall', () => {
     expect(overlapping([room('a', [0, 0, 4, 3]), room('b', [4, 0, 6, 3])])).toEqual([])
-    expect(overlapping([{ ...room('l', [0, 0, 1, 1]), points: L }, room('b', [2, 1, 4, 3])]).sort()).toEqual(['b', 'l'])
+    expect(overlapping([{ ...room('l', [0, 0, 1, 1]), points: L }, room('b', [2, 1, 4, 3])])).toEqual(['l', 'b'])
     // The notch of the L is free.
     expect(overlapping([{ ...room('l', [0, 0, 1, 1]), points: L }, room('b', [3, 0, 6, 2])])).toEqual([])
+  })
+
+  it('finds the same overlaps, in the same order, as comparing every pair of rooms', () => {
+    const everyPair = (rooms: SketchRoom[]) => {
+      const out = new Set<string>()
+      rooms.forEach((a, i) => {
+        for (const b of rooms.slice(i + 1))
+          if (overlaps(rectangles(a.points), rectangles(b.points))) out.add(a.id).add(b.id)
+      })
+      return [...out]
+    }
+    // A repeatable random sequence (mulberry32), so a failure can be run again.
+    let seed = 1
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+    }
+    // Whole meters, so edges often touch and sides are sometimes zero long;
+    // some corners a hair off, on both sides of what counts as touching.
+    const pick = (n: number) => Math.floor(random() * n)
+    const near = (v: number) => (pick(4) ? v : v + (pick(5) - 2) * 6e-7)
+    const seen = { none: 0, some: 0, reordered: 0 }
+    for (let t = 0; t < 2000; t++) {
+      const reach = 4 + pick(20)
+      const rooms: SketchRoom[] = []
+      for (let i = 0; i < 2 + pick(12); i++) {
+        const [x, z] = [near(pick(reach)), near(pick(reach))]
+        const [x1, z1] = [near(x + pick(5)), near(z + pick(5))]
+        const [mx, mz] = [(x + x1) / 2, (z + z1) / 2]
+        // A rectangle, an L, or the same floor as a room already there.
+        const points = [
+          rectPoints([x, z, x1, z1]),
+          [[x, z], [x1, z], [x1, mz], [mx, mz], [mx, z1], [x, z1]] as Vec2[], // prettier-ignore
+          rooms.length ? rooms[pick(rooms.length)].points : rectPoints([x, z, x1, z1]),
+        ][pick(3)]
+        rooms.push({ ...room(`r${i}`, [0, 0, 1, 1]), points })
+      }
+      const expected = everyPair(rooms)
+      expect(overlapping(rooms), `sketch ${t}`).toEqual(expected)
+      seen[expected.length ? 'some' : 'none']++
+      const drawn = rooms.map((r) => r.id).filter((id) => expected.includes(id))
+      if (expected.join() !== drawn.join()) seen.reordered++
+    }
+    // The sketches do cover each case.
+    expect(Math.min(seen.none, seen.some, seen.reordered)).toBeGreaterThan(50)
+  })
+
+  it('looks at each room’s corners a fixed number of times, and only once for the same rooms', () => {
+    let reads = 0
+    const rooms = Array.from({ length: 150 }, (_, i) => {
+      const { points, ...rest } = room(`r${i}`, [(i % 15) * 3, Math.floor(i / 15) * 3, (i % 15) * 3 + 3.5, Math.floor(i / 15) * 3 + 3]) // prettier-ignore
+      return {
+        ...rest,
+        get points() {
+          reads++
+          return points
+        },
+      }
+    })
+    expect(overlapping(rooms)).toHaveLength(150)
+    expect(reads).toBeLessThanOrEqual(2 * rooms.length)
+    reads = 0
+    expect(overlapping(rooms)).toHaveLength(150)
+    expect(reads).toBe(0)
   })
 
   it('picks the innermost room under the pointer, and nothing in the notch of an L', () => {
