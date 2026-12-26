@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import type { LightCount } from './lightCount'
 
 /** How long nothing may have been drawn before building starts, in ms. */
-const QUIET = 500
+const QUIET = 200
 /** Longest stretch of work without giving the page a turn, in ms. */
 const SLICE = 8
 
