@@ -85,7 +85,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
-| `opening` | Opening a plan draws only the frames something asked for, and images that arrive late or fail still end in the same finished picture. |
+| `opening` | Opening a plan draws only the frames something asked for, and images that arrive late or fail still end in the same finished picture, and the catch-up frame draws a change nobody asked a frame for. |
 
 ## Screenshots and dev tools
 

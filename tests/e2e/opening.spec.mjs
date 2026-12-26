@@ -37,6 +37,26 @@ test('opening draws only the frames something asked for', async ({ page }) => {
   expect(await frames(page), 'frames drawn to open').toBeLessThanOrEqual(12)
 })
 
+test('a change that forgot to ask for a frame shows up after the opening', async ({ page }) => {
+  writeFileSync(layoutFile('test-opening'), readFileSync('tests/e2e/fixtures/desk-and-wardrobe.json', 'utf8'))
+  await page.goto(url('test-opening', 'from-entry'))
+  // The moment the opening goes quiet, before its catch-up frame, hide everything and tell nobody.
+  const before = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    let last
+    do {
+      last = window.__frames
+      await wait(300)
+    } while (!window.__decor?.getState().loaded || !last || window.__frames !== last)
+    window.__scene.traverse((o) => o.isMesh && o.layers.disableAll())
+    return { frames: window.__frames, calls: window.__stats.calls }
+  })
+  await ready(page)
+  await idle(page)
+  expect(await frames(page), 'one catch-up frame').toBe(before.frames + 1)
+  expect(await page.evaluate(() => window.__stats.calls), 'it drew the change').toBeLessThan(before.calls / 2)
+})
+
 test('images that arrive late, or never, still end in a finished picture', async ({ page }) => {
   const errors = watchErrors(page)
   const layout = JSON.parse(readFileSync(layoutFile(null), 'utf8'))
