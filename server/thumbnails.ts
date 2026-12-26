@@ -1,64 +1,57 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { availableParallelism } from 'node:os'
-import { Context, Data, Deferred, Effect, FileSystem, Layer, Option, Path, Semaphore } from 'effect'
+import os from 'node:os'
+import path from 'node:path'
+import { Context, Effect, FileSystem, Layer, Option, Queue } from 'effect'
+import type { LibraryImage } from './api.ts'
 import { NotFound } from './api.ts'
+import { ServerConfig } from './config.ts'
 import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 
 // Thumbnails of the artwork library, so the panel does not download every image
-// in full. Each is made the first time it is asked for and kept in the space's
-// thumbnails/ folder: a cache, safe to delete, that goes with the space. Its file
-// name carries the original's size and modification time, so an image replaced by
-// hand gets a new one.
+// in full. Nobody waits for one: the library's list has the URLs of those that
+// are ready, the panel shows the image itself for the rest, and the missing ones
+// are made afterwards, one at a time, once nobody has opened a library or
+// uploaded to one for a while.
+//
+// They live in the space's thumbnails/ folder: a cache, safe to delete, that goes
+// with the space. A thumbnail's name carries the size and modification time of its
+// image, so an image replaced by hand gets a new one.
 
-/** The short side, in pixels: a cell of the panel's grid is about 100 CSS pixels wide, cropped to a square. */
-const SHORT_SIDE = 256
-/** Long side of very elongated images, which would otherwise come out several thousand pixels long. */
-const MAX_LONG_SIDE = 1024
-/** Up to 200 MB of memory to decode (an interlaced PNG); a 50-megapixel phone photo is under it. */
-const MAX_PIXELS = 64_000_000
-/** AVIF takes far more memory: 300 MB at this limit. Bigger ones are small files anyway, sent as they are. */
-const MAX_AVIF_PIXELS = 16_000_000
-/** Images decoded at once. A Raspberry Pi has 4 cores, and requests other than thumbnails need some. */
-const MAX_JOBS = Math.min(2, availableParallelism())
-/** The formats the library takes. Everything else sharp could open (SVG, PDF…) stays blocked. */
-const LOADERS = ['Jpeg', 'Png', 'Webp', 'Nsgif', 'Heif'].map((f) => `VipsForeignLoad${f}File`)
+/** Part of every name: raise it when server/makeThumbnail.ts changes what it makes. */
+const VERSION = 1
+const NAME = /^[0-9a-f]{32}-\d+-\d+-\d+\.webp$/
+/** The exit code of server/makeThumbnail.ts when sharp cannot be loaded. */
+const NO_SHARP = 3
+/** How long one may take, on a slow machine with other things to do. */
+const TIMEOUT_MS = 120_000
 
-/** No thumbnail can be made of this image: not one sharp can decode, or too many pixels. */
-export class NoThumbnail extends Data.TaggedError('NoThumbnail')<{ readonly cause: unknown }> {}
-
-/** Loaded on first use: without a sharp build for the platform the server still runs, and the panel shows originals. */
-const loadSharp = async () => {
-  const { default: sharp } = await import('sharp')
-  sharp.cache(false)
-  sharp.concurrency(1)
-  sharp.block({ operation: ['VipsForeignLoad'] })
-  sharp.unblock({ operation: LOADERS })
-  return sharp
-}
-let sharpModule: ReturnType<typeof loadSharp> | undefined
-
-/** A small WebP of the image file, upright and with its proportions; an animation's first frame. */
-async function shrink(file: string): Promise<Uint8Array> {
-  const sharp = await (sharpModule ??= loadSharp())
-  // 'error' refuses files cut short (one still being copied in), which would be cached half gray.
-  const image = sharp(file, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
-  const { format, autoOrient } = await image.metadata()
-  const { width, height } = autoOrient
-  if (format === 'heif' && width * height > MAX_AVIF_PIXELS) throw new Error(`AVIF too large: ${width}×${height}`)
-  const scale = Math.min(1, SHORT_SIDE / Math.min(width, height), MAX_LONG_SIDE / Math.max(width, height))
-  return image
-    .autoOrient()
-    .resize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), { fit: 'fill' })
-    .webp({ quality: 80 })
-    .timeout({ seconds: 60 })
-    .toBuffer()
-}
+/** Runs server/makeThumbnail.ts at the lowest priority: 'made', 'failed', or 'no-sharp' when it never can. */
+const make = (from: string, to: string) =>
+  Effect.callback<{ result: 'made' | 'failed' | 'no-sharp'; why: string }>((resume) => {
+    const script = path.join(import.meta.dirname, 'makeThumbnail.ts')
+    const child = execFile(
+      process.execPath,
+      [script, from, to],
+      { timeout: TIMEOUT_MS, killSignal: 'SIGKILL' },
+      (error, _out, why) =>
+        resume(Effect.succeed({ result: !error ? 'made' : error.code === NO_SHARP ? 'no-sharp' : 'failed', why })),
+    )
+    try {
+      if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW)
+    } catch {
+      // Already over, or not allowed: it runs like any other process.
+    }
+    return Effect.sync(() => child.kill('SIGKILL'))
+  })
 
 export class Thumbnails extends Context.Service<
   Thumbnails,
   {
-    /** The WebP thumbnail of an artwork image, made now if there is none of the file as it is. */
-    readonly read: (space: string, name: string) => Effect.Effect<Uint8Array, NotFound | NoThumbnail>
+    /** Adds the URLs of the thumbnails that are ready to a space's whole artwork list, and has the others made. */
+    readonly addTo: (space: string, images: LibraryImage[]) => Effect.Effect<LibraryImage[]>
+    /** A thumbnail's bytes, always WebP. */
+    readonly read: (space: string, thumbnail: string) => Effect.Effect<Uint8Array, NotFound>
   }
 >()('server/Thumbnails') {
   static readonly layer = Layer.effect(
@@ -66,62 +59,77 @@ export class Thumbnails extends Context.Service<
     Effect.gen(function* () {
       const files = yield* FileSystem.FileSystem
       const fs = fatalFileSystem(files)
-      const p = yield* Path.Path
       const spaces = yield* Spaces
-      const slots = yield* Semaphore.make(MAX_JOBS)
-      /** Thumbnails being made, by file: requests for the same one wait for the same job. */
-      const jobs = new Map<string, Deferred.Deferred<Uint8Array, NoThumbnail>>()
+      const { thumbnailsAfter } = yield* ServerConfig
+      const queue = yield* Queue.unbounded<{ image: string; thumbnail: string }>()
+      /** Thumbnails waiting, being made, or that cannot be made of the image as it is (until the server restarts). */
+      const known = new Set<string>()
+      let available = true
+      /** When a library was last opened or uploaded to. */
+      let busyAt = 0
 
-      /**
-       * Keeps a thumbnail, in place of those of earlier versions of its image. A
-       * cache that cannot be written is not an error: the thumbnail is made again.
-       */
-      const keep = Effect.fnUntraced(
-        function* (dir: string, key: string, name: string, body: Uint8Array) {
-          // Fails when it is there already. Not recursive: a space deleted meanwhile must not come back as an empty folder.
-          yield* files.makeDirectory(dir).pipe(Effect.ignore)
-          const old = (yield* files.readDirectory(dir)).filter((f) => f.startsWith(key))
-          // Renamed into place, so a crash never leaves half a thumbnail under its final name.
-          const part = p.join(dir, `${name}.part`)
-          yield* files.writeFile(part, body)
-          yield* files.rename(part, p.join(dir, name))
-          for (const f of old) if (f !== name) yield* files.remove(p.join(dir, f), { force: true })
-        },
-        Effect.catch((e) => Effect.logWarning('Could not keep a thumbnail', e)),
-      )
+      const folder = (space: string) => path.join(spaces.spaceDir(space), 'thumbnails')
+
+      const makeNext = Effect.gen(function* () {
+        const { image, thumbnail } = yield* Queue.take(queue)
+        for (let wait; (wait = busyAt + thumbnailsAfter - Date.now()) > 0;) yield* Effect.sleep(wait)
+        if (!available) return
+        // Not recursive: a space deleted meanwhile must not come back as an empty folder.
+        yield* files.makeDirectory(path.dirname(thumbnail)).pipe(Effect.ignore)
+        // Renamed into place, so half a thumbnail never has its final name.
+        const part = `${thumbnail}.part`
+        const { result, why } = yield* make(image, part)
+        if (result === 'made') {
+          yield* files.rename(part, thumbnail)
+          known.delete(thumbnail)
+          return
+        }
+        yield* files.remove(part, { force: true })
+        if (result === 'no-sharp') {
+          available = false
+          yield* Effect.logWarning('No thumbnails: sharp cannot be loaded, the artwork library shows the images', why)
+        } else yield* Effect.logWarning(`No thumbnail of ${path.basename(image)}`, why)
+      }).pipe(Effect.catch((e) => Effect.logWarning('Could not keep a thumbnail', e)))
+      yield* makeNext.pipe(Effect.forever, Effect.forkScoped)
 
       return Thumbnails.of({
-        read: Effect.fn('Thumbnails.read')(function* (space: string, name: string) {
-          yield* spaces.requireSpace(space)
-          const library = spaces.libraryDir(space, 'artwork')
-          const original = p.join(library, name)
-          // Only the library's own files, as when reading the image itself.
-          if (p.dirname(original) !== library) return yield* new NotFound({ message: 'Not found' })
-          const stat = yield* fs.stat(original).pipe(orMissing(new NotFound({ message: 'Not found' })))
-          const changed = Option.match(stat.mtime, { onNone: () => 0, onSome: (d) => d.getTime() })
-          // A hash, because a name near the file system's limit has no room for a suffix.
-          const key = createHash('sha256').update(name).digest('hex').slice(0, 32)
-          const thumbnail = `${key}-${stat.size}-${changed}-${SHORT_SIDE}.webp`
-          const dir = p.join(spaces.spaceDir(space), 'thumbnails')
-          const file = p.join(dir, thumbnail)
-
-          const kept = yield* fs.readFile(file).pipe(orMissing(Effect.succeed(null)))
-          if (kept) return kept
-
-          const running = jobs.get(file)
-          if (running) return yield* Deferred.await(running)
-          const job = Deferred.makeUnsafe<Uint8Array, NoThumbnail>()
-          jobs.set(file, job)
-          // Detached: whoever asked first may leave while others wait for it.
-          yield* Effect.tryPromise({ try: () => shrink(original), catch: (cause) => new NoThumbnail({ cause }) }).pipe(
-            Effect.tap((body) => keep(dir, key, thumbnail, body)),
-            // An AVIF is decoded alone, for its memory.
-            slots.withPermits(/\.avif$/i.test(name) ? MAX_JOBS : 1),
-            Effect.ensuring(Effect.sync(() => jobs.delete(file))),
-            Deferred.into(job),
-            Effect.forkDetach,
+        addTo: Effect.fn('Thumbnails.addTo')(function* (space: string, images: LibraryImage[]) {
+          busyAt = Date.now()
+          const dir = folder(space)
+          const kept = new Set(yield* fs.readDirectory(dir).pipe(orMissing(Effect.succeed([] as string[]))))
+          const current = new Set<string>()
+          const listed = yield* Effect.forEach(
+            images,
+            Effect.fnUntraced(function* (img) {
+              const image = path.join(spaces.libraryDir(space, 'artwork'), img.name)
+              const stat = yield* fs.stat(image).pipe(orMissing(Effect.succeed(null)))
+              if (!stat) return img
+              const changed = Option.match(stat.mtime, { onNone: () => 0, onSome: (d) => Math.floor(d.getTime()) })
+              // A hash, because a name near the file system's limit has no room for a suffix.
+              const key = createHash('sha256').update(img.name).digest('hex').slice(0, 32)
+              const name = `${key}-${stat.size}-${Math.max(0, changed)}-${VERSION}.webp`
+              current.add(name)
+              if (kept.has(name)) return { ...img, thumbnail: `/api/spaces/${space}/thumbnails/${name}` }
+              const thumbnail = path.join(dir, name)
+              if (available && !known.has(thumbnail)) {
+                known.add(thumbnail)
+                yield* Queue.offer(queue, { image, thumbnail })
+              }
+              return img
+            }),
+            { concurrency: 16 },
           )
-          return yield* Deferred.await(job)
+          // Those of images replaced, renamed or deleted.
+          for (const name of kept)
+            if (!current.has(name.replace(/\.part$/, '')))
+              yield* files.remove(path.join(dir, name), { force: true }).pipe(Effect.ignore)
+          return listed
+        }),
+
+        read: Effect.fn('Thumbnails.read')(function* (space: string, thumbnail: string) {
+          const missing = new NotFound({ message: 'Not found' })
+          if (!NAME.test(thumbnail)) return yield* missing
+          return yield* fs.readFile(path.join(folder(space), thumbnail)).pipe(orMissing(missing))
         }),
       })
     }),

@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef, useState } from 'react'
 import { FRAME_COLORS, SIZE_PRESETS } from '../decor/catalog'
-import { thumbnailUrl, type LibraryImage } from '../decor/api'
+import type { LibraryImage } from '../decor/api'
 import { newId } from '../decor/clone'
 import { useDecor } from '../decor/store'
 import { matches } from './format'
@@ -92,6 +92,9 @@ const Thumb = memo(function Thumb({
   onPick: (url: string, el: HTMLImageElement | null) => void
 }) {
   const [loaded, setLoaded] = useState(false)
+  /** The thumbnail did not load (its image was just replaced, say): show the image itself. */
+  const [broken, setBroken] = useState(false)
+  const small = broken ? undefined : img.thumbnail
   const ref = useRef<HTMLImageElement>(null)
   return (
     <li>
@@ -102,15 +105,16 @@ const Thumb = memo(function Thumb({
         aria-label={`Hang ${img.name}`}
         onClick={() => onPick(img.url, ref.current)}
       >
-        {/* High priority: a few KB each, or they would wait for every full-size image the scene is loading. */}
         <img
           ref={ref}
-          src={thumbnailUrl(img)}
+          src={small ?? img.url}
           alt=""
           loading="lazy"
           decoding="async"
-          fetchPriority="high"
+          // A few KB each, or they would wait for every full-size image the scene is loading.
+          fetchPriority={small ? 'high' : undefined}
           onLoad={() => setLoaded(true)}
+          onError={() => setBroken(true)}
         />
       </button>
     </li>

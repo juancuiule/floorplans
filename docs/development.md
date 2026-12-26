@@ -47,7 +47,7 @@ Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
 | `POST` · `PATCH` · `DELETE …/layouts[?file=<slug>]` | Save a new layout (`{ name, data? \| from? }`) · rename · delete a named one. |
 | `GET` · `POST /api/spaces/<s>/artwork[?name=…]` | List the space's images · upload one (raw body). |
 | `GET /api/spaces/<s>/artwork/<name>` | One image. |
-| `GET /api/spaces/<s>/artwork/<name>/thumbnail` | A small WebP of it for the library panel, made on first request and kept in the space's `thumbnails/`. |
+| `GET /api/spaces/<s>/thumbnails/<thumbnail>` | A small WebP of an artwork image, at the `thumbnail` URL the list gives once it is ready. Missing ones are made in the background when the library is listed or uploaded to. |
 | `…/references[/<name>]` | The same for floor plan images traced in the editor (kept apart from the artwork). |
 | `GET /api/image?url=<link>` | A remote image for the TV screen (public http(s) only, 15 MB). |
 

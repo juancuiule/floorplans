@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawn } from 'node:child_process'
 import { mkdtempSync, promises as fs, rmSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -9,15 +10,32 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApi } from '../../server/node'
 
 // Thumbnails of the artwork library, over the API on a temporary data folder.
-// Each test starts with an empty space.
+// They are made in the background once the library has been quiet, so the tests
+// wait for the list to have them. Each test starts with an empty space.
+
+interface Listed {
+  name: string
+  url: string
+  thumbnail?: string
+}
 
 let root: string
 let base: string
 let server: http.Server
 let space: string
 
-const get = (name: string, init?: RequestInit) =>
-  fetch(`${base}/api/spaces/${space}/artwork/${encodeURIComponent(name)}/thumbnail`, init)
+const list = async () => (await (await fetch(`${base}/api/spaces/${space}/artwork`)).json()) as Listed[]
+/** The list once `ready` says so; listing is also what has them made. */
+const listWhen = async (ready: (images: Listed[]) => boolean, ms = 20_000) => {
+  for (const end = Date.now() + ms; ;) {
+    const images = await list()
+    if (ready(images)) return images
+    if (Date.now() > end) throw new Error(`Not ready: ${JSON.stringify(images)}`)
+    await new Promise((r) => setTimeout(r, 150))
+  }
+}
+const allReady = (images: Listed[]) => images.every((i) => i.thumbnail)
+const BYTES = { 'Content-Type': 'application/octet-stream' }
 const dir = (sub: string) => path.join(root, 'spaces', space, sub)
 const artwork = async (name: string, body: Uint8Array | string) => {
   await fs.mkdir(dir('artwork'), { recursive: true })
@@ -26,23 +44,24 @@ const artwork = async (name: string, body: Uint8Array | string) => {
 const cached = () => fs.readdir(dir('thumbnails')).catch(() => [])
 const picture = (width: number, height: number, background = '#c04020') =>
   sharp({ create: { width, height, channels: 4, background } })
-/** Opens a thumbnail. From a file, because the server lets sharp read nothing else. */
-const open = async (res: Response) => {
-  const file = path.join(root, 'answer.webp')
-  await fs.writeFile(file, Buffer.from(await res.arrayBuffer()))
-  return sharp(file)
+const open = async (img: Listed) => sharp(Buffer.from(await (await fetch(base + img.thumbnail)).arrayBuffer()))
+const sizeOf = async (img: Listed) => {
+  const { width, height, format } = await (await open(img)).metadata()
+  return [img.name, format, width, height]
 }
-const sizeOf = async (res: Response) => {
-  const { width, height, format } = await (await open(res)).metadata()
-  return [format, width, height]
+
+const serve = async (config: { thumbnailsAfter: number }) => {
+  const api = await createApi({ dataDir: root, templatesDir: path.resolve('examples'), ...config })
+  const s = http.createServer((req, res) => api(req, res, () => res.end()))
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
+  return s
 }
+const urlOf = (s: http.Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`
 
 beforeAll(async () => {
   root = mkdtempSync(path.join(tmpdir(), 'floorplan-thumbs-'))
-  const api = await createApi({ dataDir: root, templatesDir: path.resolve('examples') })
-  server = http.createServer((req, res) => api(req, res, () => res.end()))
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  server = await serve({ thumbnailsAfter: 50 })
+  base = urlOf(server)
 })
 
 afterAll(async () => {
@@ -59,79 +78,91 @@ beforeEach(async () => {
   space = ((await res.json()) as { id: string }).id
 })
 
-describe('thumbnails', () => {
-  it('are small WebPs with the proportions of the image, whatever its format', async () => {
+describe('thumbnails', { timeout: 30_000 }, () => {
+  it('are small WebPs with the proportions of the image, upright, whatever its format', async () => {
     const image = picture(1200, 800)
-    await artwork('a.png', await image.clone().png().toBuffer())
-    await artwork('a.jpg', await image.clone().jpeg().toBuffer())
-    await artwork('a.webp', await image.clone().webp().toBuffer())
+    await artwork('a.avif', await image.clone().avif({ effort: 0 }).toBuffer())
     await artwork('a.gif', await image.clone().gif().toBuffer())
-    await artwork('a.avif', await image.clone().avif().toBuffer())
-    for (const ext of ['png', 'jpg', 'webp', 'gif', 'avif']) {
-      const res = await get(`a.${ext}`)
-      expect(res.headers.get('content-type')).toBe('image/webp')
-      expect([ext, ...(await sizeOf(res))]).toEqual([ext, 'webp', 384, 256])
-    }
-  })
-
-  it('never enlarge, cap the long side, and turn a photo upright', async () => {
-    await artwork('small.png', await picture(40, 30).png().toBuffer())
+    await artwork('a.jpg', await image.clone().jpeg().toBuffer())
+    await artwork('a.png', await image.clone().png().toBuffer())
+    await artwork('a.webp', await image.clone().webp().toBuffer())
     await artwork('long.png', await picture(4000, 100).png().toBuffer())
     await artwork('photo.jpg', await picture(1200, 800).jpeg().withMetadata({ orientation: 6 }).toBuffer())
-    expect(await sizeOf(await get('small.png'))).toEqual(['webp', 40, 30])
-    expect(await sizeOf(await get('long.png'))).toEqual(['webp', 1024, 26])
-    expect(await sizeOf(await get('photo.jpg'))).toEqual(['webp', 256, 384])
+    await artwork('small.png', await picture(40, 30).png().toBuffer())
+    expect(await Promise.all((await listWhen(allReady)).map(sizeOf))).toEqual([
+      ['a.avif', 'webp', 312, 208],
+      ['a.gif', 'webp', 312, 208],
+      ['a.jpg', 'webp', 312, 208],
+      ['a.png', 'webp', 312, 208],
+      ['a.webp', 'webp', 312, 208],
+      ['long.png', 'webp', 1024, 26],
+      ['photo.jpg', 'webp', 208, 312],
+      ['small.png', 'webp', 40, 30],
+    ])
   })
 
   it('keep transparency', async () => {
     await artwork('clear.png', await picture(600, 600, '#c0402000').png().toBuffer())
-    const data = await (await open(await get('clear.png'))).raw().toBuffer()
-    expect(data[3]).toBe(0)
+    const [img] = await listWhen(allReady)
+    expect((await (await open(img)).raw().toBuffer())[3]).toBe(0)
   })
 
-  it('are made once, apart from the artwork, and requests at the same time share the work', async () => {
+  it('never keep the list waiting: an image without one is listed as it is', async () => {
+    await artwork('a.png', await picture(3000, 3000).png().toBuffer())
+    expect(await list()).toEqual([{ name: 'a.png', url: `/api/spaces/${space}/artwork/a.png` }])
+  })
+
+  it('wait until the library has been quiet', async () => {
+    const quiet = await serve({ thumbnailsAfter: 600 })
+    await artwork('a.png', await picture(300, 300).png().toBuffer())
+    for (let i = 0; i < 8; i++) {
+      await fetch(`${urlOf(quiet)}/api/spaces/${space}/artwork`)
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    expect(await cached()).toEqual([])
+    await new Promise((r) => setTimeout(r, 2500))
+    expect(await cached()).toHaveLength(1)
+    await new Promise((r) => quiet.close(r))
+  })
+
+  it('are made after an upload, without anyone opening the library', async () => {
+    const body = await picture(900, 900).png().toBuffer()
+    const res = await fetch(`${base}/api/spaces/${space}/artwork?name=up.png`, { method: 'POST', body, headers: BYTES })
+    expect(await res.json()).toEqual({ name: 'up.png', url: `/api/spaces/${space}/artwork/up.png` })
+    for (let i = 0; i < 60 && !(await cached()).some((f) => f.endsWith('.webp')); i++)
+      await new Promise((r) => setTimeout(r, 100))
+    expect(allReady(await list())).toBe(true)
+  })
+
+  it('are made once, and kept apart from the artwork', async () => {
     await artwork('a.png', await picture(900, 900).png().toBuffer())
-    const answers = await Promise.all(Array.from({ length: 12 }, () => get('a.png')))
-    expect(answers.map((r) => r.status)).toEqual(Array(12).fill(200))
-    const [file, ...others] = await cached()
-    expect(others).toEqual([])
-    const made = await fs.stat(path.join(dir('thumbnails'), file))
-    await get('a.png')
-    expect((await fs.stat(path.join(dir('thumbnails'), file))).ino).toBe(made.ino)
-    const list = (await (await fetch(`${base}/api/spaces/${space}/artwork`)).json()) as { name: string }[]
-    expect(list.map((i) => i.name)).toEqual(['a.png'])
+    await Promise.all(Array.from({ length: 12 }, list))
+    const [img] = await listWhen(allReady)
+    const files = await cached()
+    expect(files).toHaveLength(1)
+    const made = await fs.stat(path.join(dir('thumbnails'), files[0]))
+    await list()
+    await new Promise((r) => setTimeout(r, 400))
+    expect((await fs.stat(path.join(dir('thumbnails'), files[0]))).ino).toBe(made.ino)
+    expect(img.name).toBe('a.png')
     expect(await fs.readdir(dir('artwork'))).toEqual(['a.png'])
   })
 
-  it('all get kept when many are made at once', async () => {
-    const names = Array.from({ length: 12 }, (_, i) => `${i}.png`)
-    for (const n of names) await artwork(n, await picture(300, 300).png().toBuffer())
-    await Promise.all(names.map((n) => get(n)))
-    expect(await cached()).toHaveLength(12)
-  })
-
-  it('are still made for the others when the first to ask leaves', async () => {
-    await artwork('a.png', await picture(3000, 3000).png().toBuffer())
-    const leaving = new AbortController()
-    const first = get('a.png', { signal: leaving.signal }).catch(() => 'left')
-    const second = get('a.png')
-    setTimeout(() => leaving.abort(), 10)
-    await first
-    expect((await second).status).toBe(200)
-  })
-
-  it('are made again when the image is replaced, dropping the old one', async () => {
+  it('are made again when an image is replaced by hand, and go when it is deleted', async () => {
     await artwork('a.png', await picture(600, 600).png().toBuffer())
-    expect(await sizeOf(await get('a.png'))).toEqual(['webp', 256, 256])
-    const before = await cached()
+    const [before] = await listWhen(allReady)
     await artwork('a.png', await picture(600, 300).png().toBuffer())
-    expect(await sizeOf(await get('a.png'))).toEqual(['webp', 512, 256])
-    const after = await cached()
-    expect(after).toHaveLength(1)
-    expect(after).not.toEqual(before)
+    expect((await list())[0].thumbnail).toBeUndefined()
+    const [after] = await listWhen(allReady)
+    expect(await sizeOf(after)).toEqual(['a.png', 'webp', 416, 208])
+    expect((await fetch(base + before.thumbnail)).status).toBe(404)
+    expect(await cached()).toHaveLength(1)
+    await fs.rm(path.join(dir('artwork'), 'a.png'))
+    expect(await list()).toEqual([])
+    expect(await cached()).toEqual([])
   })
 
-  it('send the original when none can be made: broken, cut short, SVG in disguise, or too many pixels', async () => {
+  it('leave out what they cannot be made of, and go on with the rest', async () => {
     const noise = await sharp({
       create: {
         width: 400,
@@ -143,33 +174,78 @@ describe('thumbnails', () => {
     })
       .png()
       .toBuffer()
-    await artwork('broken.png', 'not an image')
-    await artwork('cut.png', noise.subarray(0, noise.length / 2))
-    await artwork('drawing.png', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')
-    await artwork('huge.png', await picture(9000, 9000).png().toBuffer())
-    await artwork('huge.avif', await picture(4100, 4100).avif({ effort: 0 }).toBuffer())
-    for (const name of ['broken.png', 'cut.png', 'drawing.png', 'huge.png', 'huge.avif']) {
-      const res = await get(name, { redirect: 'manual' })
-      expect([name, res.status, res.headers.get('location')]).toEqual([
-        name,
-        302,
-        `/api/spaces/${space}/artwork/${name}`,
-      ])
-    }
-    expect(await (await get('broken.png')).text()).toBe('not an image')
-    expect(await cached()).toEqual([])
+    await artwork('1 broken.png', 'not an image')
+    await artwork('2 cut.png', noise.subarray(0, noise.length / 2))
+    await artwork('3 drawing.png', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')
+    await artwork('4 huge.png', await picture(9000, 9000).png().toBuffer())
+    await artwork('5 huge.avif', await picture(4100, 4100).avif({ effort: 0 }).toBuffer())
+    await artwork('6 good.png', noise)
+    const images = await listWhen((l) => !!l.at(-1)?.thumbnail)
+    expect(images.filter((i) => i.thumbnail).map((i) => i.name)).toEqual(['6 good.png'])
+    expect(await cached()).toHaveLength(1)
   })
 
-  it('404 for images that are not there, and stay inside the library', async () => {
-    expect((await get('nope.png')).status).toBe(404)
-    expect((await get('../space.json')).status).toBe(404)
+  it('are served only by the names they have', async () => {
+    const get = async (name: string) => (await fetch(`${base}/api/spaces/${space}/thumbnails/${name}`)).status
+    expect(await get('nope.webp')).toBe(404)
+    expect(await get(encodeURIComponent('../space.json'))).toBe(404)
+    expect(await get(`${'0'.repeat(32)}-1-1-1.webp`)).toBe(404)
   })
 
   it('go with their space', async () => {
     await artwork('a.png', await picture(600, 600).png().toBuffer())
-    await get('a.png')
-    expect(await cached()).toHaveLength(1)
+    await listWhen(allReady)
     await fetch(`${base}/api/spaces/${space}`, { method: 'DELETE' })
     await expect(fs.access(dir(''))).rejects.toThrow()
+  })
+})
+
+describe('without sharp', () => {
+  it('the server lists, takes and serves artwork as ever, and tries only once', { timeout: 30_000 }, async () => {
+    // A copy of the server where sharp cannot be found: only what it needs to run is linked.
+    const app = path.join(root, 'app')
+    await fs.mkdir(path.join(app, 'node_modules'), { recursive: true })
+    await fs.mkdir(path.join(app, 'dist'))
+    await fs.writeFile(path.join(app, 'dist/index.html'), '')
+    await fs.cp('server', path.join(app, 'server'), { recursive: true })
+    await fs.cp('src/model', path.join(app, 'src/model'), { recursive: true })
+    await fs.writeFile(path.join(app, 'package.json'), '{"type":"module"}')
+    for (const dep of ['effect', '@effect'])
+      await fs.symlink(path.resolve('node_modules', dep), path.join(app, 'node_modules', dep))
+    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    const child = spawn(process.execPath, ['server/main.ts'], {
+      cwd: app,
+      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', FLOORPLAN_DATA: root, THUMBNAILS_AFTER: '50' },
+    })
+    let log = ''
+    child.stdout.on('data', (d) => (log += d))
+    child.stderr.on('data', (d) => (log += d))
+    const until = async (what: () => boolean | Promise<boolean>) => {
+      for (let i = 0; i < 100; i++) {
+        if (await what()) return
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      throw new Error(`Gave up waiting. The server said: ${log}`)
+    }
+    try {
+      await until(() => log.includes('floorplan on'))
+      const at = `http://127.0.0.1:${port}/api/spaces/${space}/artwork`
+      const body = await picture(300, 300).png().toBuffer()
+      for (const name of ['a.png', 'b.png'])
+        expect((await fetch(`${at}?name=${name}`, { method: 'POST', body, headers: BYTES })).status).toBe(200)
+      await until(() => log.includes('sharp cannot be loaded'))
+      const images = (await (await fetch(at)).json()) as Listed[]
+      expect(images.map((i) => [i.name, i.thumbnail])).toEqual([
+        ['a.png', undefined],
+        ['b.png', undefined],
+      ])
+      expect((await (await fetch(`http://127.0.0.1:${port}${images[0].url}`)).arrayBuffer()).byteLength).toBe(
+        body.length,
+      )
+      await new Promise((r) => setTimeout(r, 500))
+      expect(log.split('sharp cannot be loaded')).toHaveLength(2)
+    } finally {
+      child.kill()
+    }
   })
 })

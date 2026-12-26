@@ -1,6 +1,9 @@
 import path from 'node:path'
 import { Config, Context, Effect, Layer, Option } from 'effect'
 
+/** Long enough for a library to have been sent on a home network. */
+const THUMBNAILS_AFTER = 5000
+
 // Everything the server needs to know about its environment: where people's
 // spaces live (FLOORPLAN_DATA), where the template workspaces are (examples/),
 // where the built app is (dist/) and what to listen on.
@@ -15,6 +18,8 @@ export class ServerConfig extends Context.Service<
     templatesDir: string
     /** The built SPA (dist/) — the production server falls back to it. */
     distDir: string
+    /** How long nobody must have opened an artwork library before missing thumbnails are made, in milliseconds. */
+    thumbnailsAfter: number
   }
 >()('server/ServerConfig') {
   static readonly layer = Layer.effect(
@@ -29,12 +34,18 @@ export class ServerConfig extends Context.Service<
         dataDir: path.resolve(dataDir),
         templatesDir: path.resolve('examples'),
         distDir: path.resolve('dist'),
+        thumbnailsAfter: yield* Config.Int('THUMBNAILS_AFTER').pipe(Config.withDefault(THUMBNAILS_AFTER)),
       })
     }),
   )
 
   /** A config from values, not the environment — for the dev server, tests and scripts. */
-  static readonly layerFromValues = (values: { dataDir: string; templatesDir: string; distDir?: string }) =>
+  static readonly layerFromValues = (values: {
+    dataDir: string
+    templatesDir: string
+    distDir?: string
+    thumbnailsAfter?: number
+  }) =>
     Layer.succeed(
       ServerConfig,
       ServerConfig.of({
@@ -43,6 +54,7 @@ export class ServerConfig extends Context.Service<
         dataDir: path.resolve(values.dataDir),
         templatesDir: path.resolve(values.templatesDir),
         distDir: path.resolve(values.distDir ?? 'dist'),
+        thumbnailsAfter: values.thumbnailsAfter ?? THUMBNAILS_AFTER,
       }),
     )
 }

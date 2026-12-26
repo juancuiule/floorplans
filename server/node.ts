@@ -84,7 +84,7 @@ export const apiHandler = Effect.gen(function* () {
 })
 
 /** A running API over a temporary or dev data folder — for the Vite plugin and tests. */
-export const createApi = (config: { dataDir: string; templatesDir: string }) =>
+export const createApi = (config: { dataDir: string; templatesDir: string; thumbnailsAfter?: number }) =>
   ManagedRuntime.make(
     ServicesLive.pipe(Layer.provideMerge(Layer.mergeAll(PlatformLive, ServerConfig.layerFromValues(config)))),
   ).runPromise(apiHandler)

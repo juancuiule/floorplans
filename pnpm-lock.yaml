@@ -35,9 +35,6 @@ importers:
       react-dom:
         specifier: ^19.2.8
         version: 19.3.0(react@19.3.0)
-      sharp:
-        specifier: 0.35.6
-        version: 0.35.6(@types/node@24.19.0)
       three:
         specifier: ^0.186.1
         version: 0.186.1
@@ -84,6 +81,10 @@ importers:
       vitest:
         specifier: ^5.0.2
         version: 5.0.2(@types/node@24.19.0)(jsdom@30.1.1)(vite@8.3.1(@types/node@24.19.0))
+    optionalDependencies:
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@24.19.0)
 
 packages:
 
@@ -1457,7 +1458,8 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@img/colour@1.1.0': {}
+  '@img/colour@1.1.0':
+    optional: true
 
   '@img/sharp-darwin-arm64@0.35.6':
     optionalDependencies:
@@ -2163,7 +2165,8 @@ snapshots:
 
   scheduler@0.28.0: {}
 
-  semver@7.8.6: {}
+  semver@7.8.6:
+    optional: true
 
   sharp@0.35.6(@types/node@24.19.0):
     dependencies:
@@ -2197,6 +2200,7 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
       '@types/node': 24.19.0
+    optional: true
 
   shebang-command@2.0.0:
     dependencies:

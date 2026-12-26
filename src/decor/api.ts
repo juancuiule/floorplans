@@ -9,6 +9,8 @@ export type { LayoutInfo }
 export interface LibraryImage {
   name: string
   url: string
+  /** A small version for the panel, when the server has one ready. What is hung is always `url`. */
+  thumbnail?: string
 }
 
 /** A request the server answered with an error, or did not answer. */
@@ -112,9 +114,6 @@ export async function listArtwork(): Promise<LibraryImage[] | null> {
     return null
   }
 }
-
-/** The URL of a small version of a library image, for the panel; what is hung keeps the image's own. */
-export const thumbnailUrl = (img: LibraryImage) => `${img.url}/thumbnail`
 
 export const uploadArtwork = (file: File) =>
   call<LibraryImage>(`${spaceBase()}/artwork?name=${encodeURIComponent(file.name)}`, {
