@@ -84,6 +84,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `shortcuts` | Every documented keyboard shortcut does what the shortcuts popover says. |
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
+| `artwork-uploads` | An image goes to the GPU once for all its prints, resizing or reframing one sends nothing, and it leaves with the last print. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
 
 ## Screenshots and dev tools
