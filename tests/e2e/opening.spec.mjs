@@ -10,6 +10,23 @@ const url = (decor) => `${appUrl(BASE_URL)}&view=iso-balcony&decor=${decor}&dims
 const ready = (page) => page.waitForFunction(() => window.__ready?.(), null, { timeout: 30000 })
 const frames = (page) => page.evaluate(() => window.__frames)
 
+/** How many color values differ visibly between two screenshots (the GPU rounds a few pixels by 1/255 from run to run). */
+const difference = (page, a, b) =>
+  page.evaluate(
+    async (pngs) => {
+      const [x, y] = await Promise.all(
+        pngs.map(async (png) => {
+          const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob())
+          const g = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')
+          g.drawImage(bitmap, 0, 0)
+          return g.getImageData(0, 0, bitmap.width, bitmap.height)
+        }),
+      )
+      return x.data.filter((v, i) => Math.abs(v - y.data[i]) > 8).length
+    },
+    [a, b].map((png) => png.toString('base64')),
+  )
+
 test('opening draws only the frames something asked for', async ({ page }) => {
   writeFileSync(layoutFile('test-opening'), readFileSync('tests/e2e/fixtures/desk-and-wardrobe.json', 'utf8'))
   await page.goto(url('test-opening'))
@@ -46,11 +63,11 @@ test('images that arrive late, or never, still end in a finished picture', async
   await page.goto(url('test-opening'))
   await page.waitForFunction(() => window.__decor?.getState().loaded && (window.__frames ?? 0) > 0)
   const early = await picture()
-  expect(early.equals(prompt), 'no artwork yet').toBe(false)
+  expect(await difference(page, early, prompt), 'no artwork yet').toBeGreaterThan(1000)
   expect(await page.evaluate(() => window.__ready()), 'not ready while images load').toBe(false)
   release()
   await ready(page)
-  expect((await picture()).equals(prompt), 'the same picture once they are in').toBe(true)
+  expect(await difference(page, await picture(), prompt), 'the same picture once they are in').toBe(0)
   expect(errors).toEqual([])
 
   await page.unroute('**/artwork/**', hold)
@@ -61,5 +78,5 @@ test('images that arrive late, or never, still end in a finished picture', async
   )
   await page.goto(url('test-opening'))
   await ready(page)
-  expect((await picture()).equals(early), 'the other images are in').toBe(false)
+  expect(await difference(page, await picture(), early), 'the other images are in').toBeGreaterThan(1000)
 })
