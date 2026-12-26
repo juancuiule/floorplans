@@ -42,7 +42,7 @@ test('place, drag, undo and redo, nudge, rotate, copy and paste, delete', async 
   }
 
   await page.goto(`${appUrl(base)}&view=iso-balcony&decor=test-edit&dims=0`)
-  await page.waitForFunction(() => (window.__frames ?? 0) > 30 && window.__edit, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__ready?.() && window.__edit, null, { timeout: 60000 })
   await page.waitForTimeout(1200)
   const before = saved().length
 

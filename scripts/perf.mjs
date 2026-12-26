@@ -27,7 +27,7 @@ page.on('pageerror', (e) => console.log('[pageerror]', e.message))
 
 for (const q of queries) {
   await page.goto(`${appUrl(base)}&dims=0&${q}`)
-  await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__ready?.(), null, { timeout: 60000 })
   await page.waitForTimeout(2500)
   const result = await page.evaluate(async () => {
     // Idle: frames rendered while nothing changes (0 with frameloop="demand").

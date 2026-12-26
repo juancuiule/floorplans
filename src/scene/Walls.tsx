@@ -238,7 +238,8 @@ function WallView({
     }
   }, [mats, wall.id])
 
-  const alpha = useRef({ stub: 1, upper: 1, shadows: true })
+  /** Null until the first frame: a wall appears as it should look, and only fades when that changes. */
+  const alpha = useRef<{ stub: number; upper: number; shadows: boolean } | null>(null)
 
   useFrame(({ camera }, dt) => {
     const { mode, walking } = useView.getState()
@@ -256,7 +257,7 @@ function WallView({
     if (upper === 0) cutWalls.add(wall.id)
     else cutWalls.delete(wall.id)
     const k = 1 - Math.exp(-FADE_SPEED * Math.min(dt, MAX_DT))
-    const a = alpha.current
+    const a = (alpha.current ??= { stub, upper, shadows: true })
     a.stub += (stub - a.stub) * k
     a.upper += (upper - a.upper) * k
     // Keep rendering until the fade settles, then snap to the target.

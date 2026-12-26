@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { EffectComposer, N8AO, SMAA, ToneMapping } from '@react-three/postprocessing'
-import { ToneMappingMode } from 'postprocessing'
+import { ToneMappingMode, type SMAAEffect } from 'postprocessing'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useDecor } from '../decor/store'
@@ -12,6 +12,7 @@ import { ceilingFitting, setStructure, useStructure } from '../project/structure
 import { useView } from '../store'
 import { CameraRig } from './CameraRig'
 import { setFinishes } from './materials'
+import { isLoading, startLoading } from './ready'
 import { requestShadowUpdate, shadowOnly, takeShadowUpdate } from './shadows'
 import { SunOccluders } from './SunOccluders'
 import { daylight } from '../sun/daylight'
@@ -28,6 +29,8 @@ import { Walls } from './Walls'
 declare global {
   interface Window {
     __frames?: number
+    /** True when the picture is final: the layout and its images are in (or failed) and no frame is due. */
+    __ready?: () => boolean
     /** Renderer counters for the last rendered frame (all passes, shadows included). */
     /** Requests one render (the canvas renders on demand). */
     __invalidate?: () => void
@@ -45,30 +48,30 @@ declare global {
   }
 }
 
-const WARMUP_FRAMES = 60
-
 /**
- * Counts rendered frames (scripts wait on window.__frames) and publishes
- * renderer.info for the whole frame. Runs after the EffectComposer (priority 1).
+ * Counts rendered frames, publishes renderer.info for the whole frame and
+ * says when the picture is final (scripts wait on window.__ready). Runs after
+ * the EffectComposer (priority 1).
  */
 function FrameCounter() {
+  const get = useThree((s) => s.get)
   const gl = useThree((s) => s.gl)
   const invalidate = useThree((s) => s.invalidate)
   const scene = useThree((s) => s.scene)
   useEffect(() => {
     gl.info.autoReset = false
     window.__invalidate = () => invalidate()
+    window.__ready = () =>
+      useDecor.getState().loaded && !isLoading() && !!window.__stats?.calls && get().internal.frames === 0
     if (import.meta.env.DEV) window.__scene = scene
     return () => {
       gl.info.autoReset = true
       delete window.__invalidate
+      delete window.__ready
     }
-  }, [gl, invalidate, scene])
+  }, [get, gl, invalidate, scene])
   useFrame(() => {
-    const n = (window.__frames = (window.__frames ?? 0) + 1)
-    // Warm up: render continuously for the first frames while programs
-    // compile and textures upload; after that frames are rendered on demand.
-    if (n < WARMUP_FRAMES) invalidate()
+    window.__frames = (window.__frames ?? 0) + 1
     const { render, memory, programs } = gl.info
     window.__stats = {
       calls: render.calls,
@@ -294,6 +297,13 @@ export function Scene() {
   )
 }
 
+/** SMAA smooths nothing until its lookup tables are decoded, a moment after it mounts. */
+function drawWhenLoaded(smaa: SMAAEffect | null) {
+  // Its types leave the event out.
+  const events = smaa as THREE.EventDispatcher<{ load: object }> | null
+  events?.addEventListener('load', startLoading())
+}
+
 /**
  * Postprocessing. MSAA on the scene target only at 1x: on high-density
  * screens the pixels are small enough for SMAA alone, and 4x MSAA on a
@@ -304,7 +314,7 @@ function Effects() {
   return (
     <EffectComposer multisampling={dpr > 1.2 ? 0 : 4}>
       <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
-      <SMAA />
+      <SMAA ref={drawWhenLoaded} />
       <ToneMapping mode={ToneMappingMode.NEUTRAL} />
     </EffectComposer>
   )

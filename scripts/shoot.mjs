@@ -38,7 +38,7 @@ for (const spec of shots) {
   await page.goto(
     `${appUrl(base)}&${camera}&mode=${mode}&light=${light}&dims=0${process.env.DECOR ? `&decor=${process.env.DECOR}` : ''}${process.env.QUERY ? `&${process.env.QUERY}` : ''}`,
   )
-  await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__ready?.(), null, { timeout: 60000 })
   await page.waitForTimeout(1200) // let textures and decor load
   const name = view.startsWith('cam=') ? `cam-${shots.indexOf(spec)}` : view
   const file = join(outDir, `${name}-${mode}-${light}${process.env.TAG ? `-${process.env.TAG}` : ''}.png`)

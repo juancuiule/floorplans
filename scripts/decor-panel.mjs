@@ -16,7 +16,7 @@ page.on('pageerror', (e) => console.log('[pageerror]', e.message))
 page.on('console', (m) => m.type() === 'error' && !m.text().includes('unmount') && console.log('[console]', m.text()))
 
 await page.goto(`${appUrl(base)}&view=iso-balcony&decor=e2e`)
-await page.waitForFunction(() => (window.__frames ?? 0) > 30)
+await page.waitForFunction(() => window.__ready?.())
 
 async function hover(x, y) {
   for (let i = 0; i < 4; i++) await page.mouse.move(x + i, y, { steps: 2 })

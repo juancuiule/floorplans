@@ -43,7 +43,7 @@ test('gallery wall: align, distribute, group, guides, hang as a gallery', async 
 
   // Straight at the kitchen-side wall (z = 3), from the bath side.
   await page.goto(`${appUrl(base)}&cam=5.3,1.45,0.15,4.75,1.45,3,62&decor=test-align&dims=0`)
-  await page.waitForFunction(() => (window.__frames ?? 0) > 30 && window.__edit, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__ready?.() && window.__edit, null, { timeout: 60000 })
   await page.waitForTimeout(1200)
   const panel = page.locator('#decor-panel')
 

@@ -93,7 +93,7 @@ test('a new space, a plan drawn from scratch, opened in 3D', async ({ page }) =>
   await test.step('saving opens the plan in 3D', async () => {
     await page.getByRole('button', { name: 'Create and open in 3D' }).click()
     await page.waitForURL(/plan=two-rooms/)
-    await page.waitForFunction(() => window.__decor?.getState().loaded && (window.__frames ?? 0) > 3, null, {
+    await page.waitForFunction(() => window.__decor?.getState().loaded && window.__ready?.(), null, {
       timeout: 60000,
     })
     await expect(page.locator('.toolbar .title h1')).toContainText('Two rooms')

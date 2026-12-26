@@ -23,18 +23,13 @@ export function watchErrors(page) {
 }
 
 /**
- * Waits until the scene has rendered. Works with continuous rendering (window.__frames
- * keeps climbing), on-demand rendering (a few frames, then idle) and an explicit
- * window.__ready flag if the app ever sets one.
+ * Waits for the finished picture: the layout and its images are in, or failed,
+ * and every frame they asked for is drawn (window.__ready, src/scene/Scene.tsx).
  */
 export async function waitForScene(page, { timeout = 60000 } = {}) {
   await page.locator('canvas').first().waitFor({ state: 'visible', timeout })
-  await page
-    .waitForFunction(() => window.__ready === true || (window.__frames ?? 0) >= 3, null, {
-      timeout: Math.min(timeout, 20000),
-    })
-    .catch(() => {})
-  // Let textures, decor and the first shadow maps settle.
+  await page.waitForFunction(() => window.__ready?.(), null, { timeout })
+  // Let the panel settle too.
   await page.waitForTimeout(800)
 }
 

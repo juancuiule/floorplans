@@ -19,7 +19,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 page.on('pageerror', (e) => console.log('[pageerror]', e.message))
 
 await page.goto(`${appUrl(base)}&cam=5.9,1.75,0.25,4.45,1.2,3&decor=test-gallery&dims=0`)
-await page.waitForFunction(() => (window.__frames ?? 0) > 30 && window.__edit, null, { timeout: 60000 })
+await page.waitForFunction(() => window.__ready?.() && window.__edit, null, { timeout: 60000 })
 await page.waitForTimeout(800)
 
 // A sofa against the kitchen-side wall, six prints hung anyhow above it, a chair in the room.
@@ -86,7 +86,7 @@ await page.screenshot({ path: join(outDir, 'gallery-3-finished.png') })
 // 3. Floor guides, from above: drag the chair toward the sofa's end until their sides line up.
 await page.waitForTimeout(600) // let the layout save
 await page.goto(`${appUrl(base)}&cam=4.9,4.2,0.9,4.9,0,2.1&decor=test-gallery&dims=0`)
-await page.waitForFunction(() => (window.__frames ?? 0) > 30 && window.__edit, null, { timeout: 60000 })
+await page.waitForFunction(() => window.__ready?.() && window.__edit, null, { timeout: 60000 })
 await page.waitForTimeout(1200)
 const screen = (p) => page.evaluate((p) => window.__edit.toScreen(p), p)
 const from = await screen([4.9, 0.45, 1.75])

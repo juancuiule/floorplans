@@ -1,8 +1,9 @@
 import { useTexture } from '@react-three/drei'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { FRAME_STYLES } from '../../decor/catalog'
 import type { ArtworkItem } from '../../model/decor'
+import { requestShadowUpdate } from '../shadows'
 
 const PAPER = '#f7f5f0'
 
@@ -39,6 +40,8 @@ export function Artwork({ item }: { item: ArtworkItem }) {
     return t
   }, [source, w, h, item.fit])
   useEffect(() => () => texture.dispose(), [texture])
+  // It mounts when its image is in, long after the layout's own shadow update on a slow connection.
+  useLayoutEffect(() => requestShadowUpdate(1), [])
 
   // With "contain" the image keeps its aspect inside the print area, on paper.
   const imageSize = useMemo<[number, number]>(() => {
