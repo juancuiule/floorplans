@@ -71,7 +71,8 @@ function hintFor(tool: Tool, corners: number): string {
 }
 
 export function FloorplanEditorPage({ space, plan: planId }: { space: string; plan: string | null }) {
-  const [sketch, setSketch] = useState<Sketch | null>(planId ? null : emptySketch())
+  const [blank] = useState(() => (planId ? null : emptySketch()))
+  const [sketch, setSketch] = useState<Sketch | null>(blank)
   const [name, setName] = useState('My apartment')
   const [place, setPlace] = useState(PLACES[0])
   const [tool, setTool] = useState<Tool>('room')
@@ -84,7 +85,9 @@ export function FloorplanEditorPage({ space, plan: planId }: { space: string; pl
   const [saving, setSaving] = useState(false)
   const past = useRef<Sketch[]>([])
   const future = useRef<Sketch[]>([])
-  const committed = useRef<Sketch | null>(planId ? null : emptySketch())
+  const committed = useRef<Sketch | null>(blank)
+  /** The drawing the server has (or the empty one a new plan starts from). */
+  const saved = useRef<Sketch | null>(blank)
   const [history, setHistory] = useState({ undo: false, redo: false })
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -98,6 +101,7 @@ export function FloorplanEditorPage({ space, plan: planId }: { space: string; pl
         const s = readSketch(p.sketch as Parameters<typeof readSketch>[0])
         setSketch(s)
         committed.current = s
+        saved.current = s
         setName(p.name)
         setPlace(
           PLACES.find((x) => x.label === p.location.label) ?? { ...p.location, label: p.location.label ?? 'Here' },
@@ -108,6 +112,15 @@ export function FloorplanEditorPage({ space, plan: planId }: { space: string; pl
       (e) => setError(e instanceof Error ? e.message : String(e)),
     )
   }, [space, planId])
+
+  // A drawing is saved with the button only, so leaving with changes asks first.
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (committed.current !== saved.current) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', onLeave)
+    return () => window.removeEventListener('beforeunload', onLeave)
+  }, [])
 
   const syncHistory = () => setHistory({ undo: past.current.length > 0, redo: future.current.length > 0 })
 
@@ -217,11 +230,13 @@ export function FloorplanEditorPage({ space, plan: planId }: { space: string; pl
   const save = async () => {
     if (!sketch || !preview || blocking.length) return
     setSaving(true)
+    const sent = committed.current
     setError(null)
     try {
       const id = planId
         ? (await writePlan(space, planId, planFromSketch(sketch, { id: planId, name, location: place })), planId)
         : await createPlan(space, { name, plan: preview })
+      saved.current = sent
       window.location.href = links.plan(space, id)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

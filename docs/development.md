@@ -76,6 +76,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 
 | Test | What it checks |
 |---|---|
+| `floorplan-editor` | A drag whose last move and release come in the same frame ends where the pointer let go, and leaving with an unsaved drawing asks first. |
 | `spaces` | Makes a space from the home page, draws a plan in the editor, opens it in 3D, copies an example, and checks another space sees none of it. |
 | `smoke` | Switches views, opens each panel tab and places an artwork, a plant, lamps and a desk through the UI, then checks the saved layout through the dev API; layouts menu, A/B, finishes. |
 | `walk-measure` | Walks through the flat (entry, passage, balcony, walls), measures on the floor and checks the clearance overlay. |
