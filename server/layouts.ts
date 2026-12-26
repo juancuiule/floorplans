@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Option, Path, Semaphore } from 'effect'
 import {
   isHiddenSlug,
   LAYOUT_SLUG,
@@ -101,7 +101,7 @@ export class Layouts extends Context.Service<
         }
       })
 
-      return Layouts.of({
+      const layouts = Layouts.of({
         read: Effect.fn('Layouts.read')(function* (space: string, plan: string, slug: string | null) {
           yield* spaces.requirePlan(space, plan)
           if (slug !== null) yield* assertSlug(slug)
@@ -206,6 +206,23 @@ export class Layouts extends Context.Service<
           if (!(yield* exists(path))) return yield* new NotFound({ message: 'No such layout' })
           yield* fs.remove(path)
         }),
+      })
+
+      // One at a time, in the order they came: a file is several steps to write,
+      // and two at once would mix. Once started one ends, also when the page that
+      // asked for it is closed, so it never leaves half a file.
+      const turn = yield* Semaphore.make(1)
+      const inTurn =
+        <Args extends unknown[], A, E>(run: (...args: Args) => Effect.Effect<A, E>) =>
+        (...args: Args) =>
+          turn.withPermit(Effect.uninterruptible(run(...args)))
+      return Layouts.of({
+        read: inTurn(layouts.read),
+        write: inTurn(layouts.write),
+        list: inTurn(layouts.list),
+        create: inTurn(layouts.create),
+        rename: inTurn(layouts.rename),
+        remove: inTurn(layouts.remove),
       })
     }),
   )
