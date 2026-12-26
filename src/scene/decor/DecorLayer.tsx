@@ -1,7 +1,7 @@
 import type { CameraControls } from '@react-three/drei'
 import { paintAt } from '../../decor/paint'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { followLead } from '../../decor/arrange'
 import { editRefs, useEdit } from '../../decor/edit'
@@ -23,6 +23,7 @@ import { useDecor } from '../../decor/store'
 import { UNPLACED_Y, type DecorItem } from '../../model/decor'
 import { useView } from '../../store'
 import { decorIdOf, firstSolid, hidden } from '../pick'
+import { startLoading } from '../ready'
 import { requestShadowUpdate } from '../shadows'
 import { cutWalls } from '../cutWalls'
 import { Artwork } from './Artwork'
@@ -430,7 +431,7 @@ function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
 
   return (
     <group ref={ref} position={item.at} rotation={[0, rotationY, 0]} userData={{ decorId: item.id, host }}>
-      <Suspense fallback={null}>
+      <Suspense fallback={<LoadingImage />}>
         {item.kind === 'artwork' && (
           // Keyed by image: picking another image after a failed one tries again.
           <ArtworkBoundary key={item.image} item={item}>
@@ -448,6 +449,11 @@ function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
       )}
     </group>
   )
+}
+
+function LoadingImage() {
+  useLayoutEffect(() => startLoading(), [])
+  return null
 }
 
 /** A thin box around an item, drawn in world space over everything. */

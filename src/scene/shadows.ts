@@ -6,7 +6,7 @@
 import { invalidate } from '@react-three/fiber'
 import type * as THREE from 'three'
 
-let pending = 8 // a few frames at startup while textures and decor load
+let pending = 1 // the first frame
 
 export function requestShadowUpdate(frames = 2) {
   pending = Math.max(pending, frames)

@@ -75,7 +75,7 @@ async function newPage(viewport = { width: 1440, height: 900 }) {
 async function open(page, query = '') {
   await page.goto(`${appUrl(BASE)}&decor=${DECOR}&dims=0${query ? `&${query}` : ''}`)
   await page.locator('canvas').first().waitFor({ state: 'visible', timeout: 60000 })
-  await page.waitForFunction(() => (window.__frames ?? 0) >= 3, null, { timeout: 30000 }).catch(() => {})
+  await page.waitForFunction(() => window.__ready?.(), null, { timeout: 30000 }).catch(() => {})
   await page.waitForTimeout(1200)
 }
 

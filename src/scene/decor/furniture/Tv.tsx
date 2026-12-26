@@ -7,6 +7,7 @@ import { embedUrl, parseYouTube } from '../../../decor/youtube'
 import type { FurnitureItem } from '../../../model/decor'
 import type { Vec3 } from '../../../model/types'
 import { decorIdOf } from '../../pick'
+import { startLoading } from '../../ready'
 import { B } from './common'
 import { mat } from './furnitureMaterials'
 
@@ -60,7 +61,6 @@ function tvScreenMaterial(on: boolean): THREE.MeshStandardMaterial {
  * while it loads or when it cannot be loaded.
  */
 function useScreenImage(link: string, aspect: number): THREE.MeshStandardMaterial | null {
-  const invalidate = useThree((s) => s.invalidate)
   const src = screenImageSrc(link)
   const material = useMemo(
     () =>
@@ -79,6 +79,7 @@ function useScreenImage(link: string, aspect: number): THREE.MeshStandardMateria
     if (!src || !material) return
     let texture: THREE.Texture | null = null
     let alive = true
+    const loaded = startLoading()
     new THREE.TextureLoader().load(
       src,
       (t) => {
@@ -97,17 +98,21 @@ function useScreenImage(link: string, aspect: number): THREE.MeshStandardMateria
         }
         material.emissiveMap = t
         material.needsUpdate = true
-        invalidate()
+        loaded()
       },
       undefined,
-      () => console.warn(`The TV picture could not be loaded: ${link}`),
+      () => {
+        console.warn(`The TV picture could not be loaded: ${link}`)
+        loaded()
+      },
     )
     return () => {
       alive = false
+      loaded()
       texture?.dispose()
       material.dispose()
     }
-  }, [src, material, aspect, link, invalidate])
+  }, [src, material, aspect, link])
   return material
 }
 

@@ -22,7 +22,7 @@ test('renders on demand, and animations still get their frames', async ({ page }
   const shot = (n) => page.screenshot({ path: join(outDir, `${n}.png`) })
 
   await page.goto(`${appUrl(base)}&view=iso-balcony&decor=${DECOR}&dims=0`)
-  await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__ready?.(), null, { timeout: 60000 })
   await page.waitForTimeout(1500)
   let f = await frames()
   await page.waitForTimeout(1000)

@@ -322,6 +322,9 @@ test('e2e smoke', async ({ page }) => {
     await page.goto(url('view=iso-balcony'))
     await waitForScene(page)
     await idle(page)
+    // Count an ordinary frame: the last one of the opening draws the shadow maps too.
+    await page.evaluate(() => window.__invalidate())
+    await idle(page)
     const calls = await page.evaluate(() => window.__stats?.calls)
     await openTab(/^room/i)
     const floors = panel.getByRole('radiogroup', { name: /main room floor/i })

@@ -12,14 +12,11 @@ import { Merged } from './Merged'
 import { applyFade, faceDims, makeEdgeMaterial, makeMaterial } from './materials'
 import { requestShadowUpdate } from './shadows'
 import { cutWalls } from './cutWalls'
+import { makeFade, stepFade } from './fade'
 
 /** Height of the wall stub left standing when dollhouse mode cuts a wall away. */
 export const STUB_HEIGHT = 0.3
 const XRAY_ALPHA = 0.14
-const FADE_SPEED = 9
-
-/** Longest step a fade takes in one frame: after an idle spell (on-demand rendering) dt can be seconds. */
-const MAX_DT = 1 / 30
 
 export function Walls() {
   // Partitions taken out in this layout are not mounted at all: no meshes, no draw calls.
@@ -238,9 +235,9 @@ function WallView({
     }
   }, [mats, wall.id])
 
-  const alpha = useRef({ stub: 1, upper: 1, shadows: true })
+  const alpha = useRef({ stub: makeFade(1), upper: makeFade(1), shadows: true })
 
-  useFrame(({ camera }, dt) => {
+  useFrame(({ camera, clock }, dt) => {
     const { mode, walking } = useView.getState()
     let stub = 1
     let upper = 1
@@ -255,18 +252,12 @@ function WallView({
     }
     if (upper === 0) cutWalls.add(wall.id)
     else cutWalls.delete(wall.id)
-    const k = 1 - Math.exp(-FADE_SPEED * Math.min(dt, MAX_DT))
     const a = alpha.current
-    a.stub += (stub - a.stub) * k
-    a.upper += (upper - a.upper) * k
-    // Keep rendering until the fade settles, then snap to the target.
-    if (Math.abs(stub - a.stub) > 0.002 || Math.abs(upper - a.upper) > 0.002) invalidate()
-    else {
-      a.stub = stub
-      a.upper = upper
-    }
-    applyFade(mats.stubSet, a.stub)
-    applyFade(mats.upperSet, a.upper)
+    const stubMoves = stepFade(a.stub, stub, clock.elapsedTime, dt)
+    const upperMoves = stepFade(a.upper, upper, clock.elapsedTime, dt)
+    if (stubMoves || upperMoves) invalidate()
+    applyFade(mats.stubSet, a.stub.value)
+    applyFade(mats.upperSet, a.upper.value)
 
     // Faded parts should not keep casting shadows into the room.
     const shadows = mode !== 'xray' && upper > 0.5

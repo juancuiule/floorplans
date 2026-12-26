@@ -9,7 +9,7 @@ const browser = await chromium.launch({
 })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 await page.goto(`${appUrl(base)}&dims=0&${query}`)
-await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 60000 })
+await page.waitForFunction(() => window.__ready?.(), null, { timeout: 60000 })
 await page.waitForTimeout(2000)
 const rows = await page.evaluate(() => {
   const out = {}

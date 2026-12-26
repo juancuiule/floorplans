@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { EffectComposer, N8AO, SMAA, ToneMapping } from '@react-three/postprocessing'
-import { ToneMappingMode } from 'postprocessing'
-import { useEffect, useMemo, useRef } from 'react'
+import { ToneMappingMode, type SMAAEffect } from 'postprocessing'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useDecor } from '../decor/store'
 import type { Vec3 } from '../model/types'
@@ -12,6 +12,7 @@ import { ceilingFitting, setStructure, useStructure } from '../project/structure
 import { useView } from '../store'
 import { CameraRig } from './CameraRig'
 import { setFinishes } from './materials'
+import { isLoading, startLoading } from './ready'
 import { requestShadowUpdate, shadowOnly, takeShadowUpdate } from './shadows'
 import { SunOccluders } from './SunOccluders'
 import { daylight } from '../sun/daylight'
@@ -28,6 +29,8 @@ import { Walls } from './Walls'
 declare global {
   interface Window {
     __frames?: number
+    /** True when the picture is final: the layout and its images are in (or failed), and the catch-up frame is drawn. */
+    __ready?: () => boolean
     /** Renderer counters for the last rendered frame (all passes, shadows included). */
     /** Requests one render (the canvas renders on demand). */
     __invalidate?: () => void
@@ -45,30 +48,51 @@ declare global {
   }
 }
 
-const WARMUP_FRAMES = 60
+const CATCH_UP_MS = 1000
 
 /**
- * Counts rendered frames (scripts wait on window.__frames) and publishes
- * renderer.info for the whole frame. Runs after the EffectComposer (priority 1).
+ * Counts rendered frames, publishes renderer.info for the whole frame and
+ * says when the picture is final (scripts wait on window.__ready). Runs after
+ * the EffectComposer (priority 1).
  */
 function FrameCounter() {
+  const get = useThree((s) => s.get)
   const gl = useThree((s) => s.gl)
   const invalidate = useThree((s) => s.invalidate)
   const scene = useThree((s) => s.scene)
+  const catchUp = useRef<{ due: boolean; timer?: ReturnType<typeof setTimeout> }>({ due: true })
+  const settled = useCallback(
+    () => useDecor.getState().loaded && !isLoading() && !!window.__stats?.calls && get().internal.frames === 0,
+    [get],
+  )
+  // Once the opening has been quiet for a moment, draw it once more, shadows
+  // included: something that changed and forgot to ask for a frame shows up.
+  const catchUpSoon = useCallback(() => {
+    const c = catchUp.current
+    clearTimeout(c.timer)
+    c.timer = setTimeout(() => {
+      if (!settled()) return catchUpSoon()
+      c.due = false
+      requestShadowUpdate(1)
+    }, CATCH_UP_MS)
+  }, [settled])
+  useEffect(() => {
+    const c = catchUp.current
+    return () => clearTimeout(c.timer)
+  }, [])
   useEffect(() => {
     gl.info.autoReset = false
     window.__invalidate = () => invalidate()
+    window.__ready = () => !catchUp.current.due && settled()
     if (import.meta.env.DEV) window.__scene = scene
     return () => {
       gl.info.autoReset = true
       delete window.__invalidate
+      delete window.__ready
     }
-  }, [gl, invalidate, scene])
+  }, [settled, gl, invalidate, scene])
   useFrame(() => {
-    const n = (window.__frames = (window.__frames ?? 0) + 1)
-    // Warm up: render continuously for the first frames while programs
-    // compile and textures upload; after that frames are rendered on demand.
-    if (n < WARMUP_FRAMES) invalidate()
+    window.__frames = (window.__frames ?? 0) + 1
     const { render, memory, programs } = gl.info
     window.__stats = {
       calls: render.calls,
@@ -80,6 +104,7 @@ function FrameCounter() {
       textures: memory.textures,
     }
     gl.info.reset()
+    if (catchUp.current.due) catchUpSoon()
   }, 2)
   return null
 }
@@ -234,12 +259,14 @@ function Lights() {
 /** Warm recessed spot pointing straight down. */
 function Downlight({ at }: { at: Vec3 }) {
   const scene = useThree((s) => s.scene)
+  const invalidate = useThree((s) => s.invalidate)
   const target = useMemo(() => new THREE.Object3D(), [])
   useEffect(() => {
     target.position.set(at[0], 0, at[2])
     scene.add(target)
+    invalidate()
     return () => void scene.remove(target)
-  }, [scene, target, at])
+  }, [scene, target, at, invalidate])
   return (
     <spotLight
       position={[at[0], at[1] - 0.02, at[2]]}
@@ -294,6 +321,13 @@ export function Scene() {
   )
 }
 
+/** SMAA smooths nothing until its lookup tables are decoded, a moment after it mounts. */
+function drawWhenLoaded(smaa: SMAAEffect | null) {
+  // Its types leave the event out.
+  const events = smaa as THREE.EventDispatcher<{ load: object }> | null
+  events?.addEventListener('load', startLoading())
+}
+
 /**
  * Postprocessing. MSAA on the scene target only at 1x: on high-density
  * screens the pixels are small enough for SMAA alone, and 4x MSAA on a
@@ -304,7 +338,7 @@ function Effects() {
   return (
     <EffectComposer multisampling={dpr > 1.2 ? 0 : 4}>
       <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
-      <SMAA />
+      <SMAA ref={drawWhenLoaded} />
       <ToneMapping mode={ToneMappingMode.NEUTRAL} />
     </EffectComposer>
   )
