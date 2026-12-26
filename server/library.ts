@@ -32,12 +32,12 @@ export class Libraries extends Context.Service<
       name: string | undefined,
       body: Uint8Array,
     ) => Effect.Effect<LibraryImage, NotFound | BadRequest | PayloadTooLarge>
-    /** One image's bytes and content type. */
+    /** One image's file on disk and its content type. */
     readonly read: (
       space: string,
       kind: Library,
       name: string,
-    ) => Effect.Effect<{ type: string; body: Uint8Array }, NotFound>
+    ) => Effect.Effect<{ type: string; file: string }, NotFound>
   }
 >()('server/Libraries') {
   static readonly layer = Layer.effect(
@@ -98,8 +98,9 @@ export class Libraries extends Context.Service<
           const file = p.join(dir, name)
           // Only the library's own files: anything resolving outside it is a 404.
           if (p.dirname(file) !== dir) return yield* new NotFound({ message: 'Not found' })
-          const body = yield* fs.readFile(file).pipe(orMissing(new NotFound({ message: 'Not found' })))
-          return { type: CONTENT_TYPES[p.extname(file).toLowerCase()] ?? 'application/octet-stream', body }
+          const info = yield* fs.stat(file).pipe(orMissing(new NotFound({ message: 'Not found' })))
+          if (info.type !== 'File') return yield* new NotFound({ message: 'Not found' })
+          return { type: CONTENT_TYPES[p.extname(file).toLowerCase()] ?? 'application/octet-stream', file }
         }),
       })
     }),

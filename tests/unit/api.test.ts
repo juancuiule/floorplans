@@ -207,6 +207,68 @@ describe('artwork', () => {
     expect(new Uint8Array(await got.arrayBuffer())).toEqual(bytes)
   })
 
+  describe('asked for again', () => {
+    const url = () => `${base}/api/spaces/s1/artwork/photo.png`
+    const ask = (etag: string, method = 'GET') => fetch(url(), { method, headers: { 'If-None-Match': etag } })
+    let etag: string
+    beforeEach(async () => {
+      await upload('photo.png', 'first')
+      const res = await fetch(url())
+      await res.arrayBuffer()
+      etag = res.headers.get('etag')!
+    })
+
+    it('answers 304 without the image while the file is the same', async () => {
+      const opaque = etag.replace(/^W\//, '')
+      for (const known of [etag, opaque, `W/${opaque}`, `"other", ${etag}`, `"other",W/${opaque} , "x"`, '*']) {
+        const res = await ask(known)
+        expect(res.status, known).toBe(304)
+        expect(await res.text()).toBe('')
+        expect(res.headers.get('etag')).toBe(etag)
+        expect(res.headers.get('cache-control')).toBe('max-age=3600')
+        expect(res.headers.get('content-length')).toBeNull()
+      }
+      expect((await ask(etag, 'HEAD')).status).toBe(304)
+    })
+
+    it('sends the image when the copy is another one', async () => {
+      for (const known of ['"other"', '"a", W/"b"', etag.replaceAll('"', '')]) {
+        const res = await ask(known)
+        expect(res.status, known).toBe(200)
+        expect(await res.text()).toBe('first')
+      }
+    })
+
+    it('sends a file replaced by hand, even one of the same size, and 404s a deleted one', async () => {
+      const file = path.join(art(), 'photo.png')
+      await fs.writeFile(file, 'other')
+      await fs.utimes(file, new Date(), new Date(Date.now() + 5))
+      const res = await ask(etag)
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('other')
+      expect(res.headers.get('etag')).not.toBe(etag)
+      await fs.rm(file)
+      expect((await ask(etag)).status).toBe(404)
+      expect((await ask('*')).status).toBe(404)
+    })
+
+    it('answers HEAD with the headers of the image', async () => {
+      const res = await fetch(url(), { method: 'HEAD' })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('etag')).toBe(etag)
+      expect(res.headers.get('content-length')).toBe('5')
+      expect(res.headers.get('content-type')).toBe('image/png')
+    })
+  })
+
+  it('serves an empty file, and 404s a folder named like an image', async () => {
+    await fs.mkdir(path.join(art(), 'folder.png'), { recursive: true })
+    await fs.writeFile(path.join(art(), 'empty.png'), '')
+    const empty = await fetch(`${base}/api/spaces/s1/artwork/empty.png`)
+    expect([empty.status, await empty.text()]).toEqual([200, ''])
+    expect((await fetch(`${base}/api/spaces/s1/artwork/folder.png`)).status).toBe(404)
+  })
+
   it('never overwrites: repeated names get -2, -3…', async () => {
     const names = []
     for (let i = 0; i < 3; i++)
@@ -234,7 +296,10 @@ describe('reference images', () => {
       headers: { 'Content-Type': 'application/octet-stream' },
     })
     expect(await res.json()).toEqual({ name: 'plan.png', url: '/api/spaces/s1/references/plan.png' })
-    expect((await fetch(`${base}/api/spaces/s1/references/plan.png`)).status).toBe(200)
+    const image = await fetch(`${base}/api/spaces/s1/references/plan.png`)
+    expect(image.status).toBe(200)
+    const known = { headers: { 'If-None-Match': image.headers.get('etag')! } }
+    expect((await fetch(`${base}/api/spaces/s1/references/plan.png`, known)).status).toBe(304)
     expect(await (await fetch(`${base}/api/spaces/s1/artwork`)).json()).toEqual([])
   })
 })

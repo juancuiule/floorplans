@@ -270,8 +270,8 @@ export class LibraryApiGroup extends HttpApiGroup.make('library')
       error: [NotFound, BadRequest, PayloadTooLarge],
     }),
   )
-  // The handler answers with a custom response: the image's own content type
-  // and a cache header — the schema only documents the bytes.
+  // The handler answers with a custom response: the image's own content type,
+  // a cache header and an etag (or a 304) — the schema only documents the bytes.
   .add(
     HttpApiEndpoint.get('readImage', '/spaces/:space/:library/:name', {
       params: { space: Id, library: Library, name: Schema.String },
