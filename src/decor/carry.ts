@@ -81,6 +81,14 @@ function toPlan(f: Frame, lx: number, lz: number): [number, number] {
 /** Items that can rest on something: anything standing on a surface. */
 const canRide = (i: DecorItem) => i.at[1] > -1 && mountOf(i) === 'surface'
 
+/** True when `item`'s spot is inside a support's footprint, above its base and no higher than its top. */
+function standsIn(f: Frame, item: DecorItem): boolean {
+  const y = item.at[1]
+  if (y <= f.base + 0.005 || y > f.top + EDGE) return false
+  const [lx, lz] = toLocal(f, item.at[0], item.at[2])
+  return lx >= f.x0 - EDGE && lx <= f.x1 + EDGE && lz >= f.z0 - EDGE && lz <= f.z1 + EDGE
+}
+
 /** The support `item` rests on, among `items`: the one with the highest top under it. */
 export function supportOf(item: DecorItem, items: DecorItem[]): DecorItem | null {
   if (!canRide(item)) return null
@@ -88,11 +96,7 @@ export function supportOf(item: DecorItem, items: DecorItem[]): DecorItem | null
   for (const s of items) {
     if (s.id === item.id) continue
     const f = supportFrame(s)
-    if (!f) continue
-    const y = item.at[1]
-    if (y <= f.base + 0.005 || y > f.top + EDGE) continue
-    const [lx, lz] = toLocal(f, item.at[0], item.at[2])
-    if (lx < f.x0 - EDGE || lx > f.x1 + EDGE || lz < f.z0 - EDGE || lz > f.z1 + EDGE) continue
+    if (!f || !standsIn(f, item)) continue
     if (!best || f.top > best.top) best = { s, top: f.top }
   }
   return best?.s ?? null
@@ -150,15 +154,15 @@ export function carry(prev: DecorItem[], next: DecorItem[]): DecorItem[] {
     if (supportFrame(a)) queue.push(id)
   }
   if (!queue.length) return next
-  // Who rests on whom, as things were before the change.
-  const riders = new Map<string, DecorItem[]>()
-  for (const i of prev) {
-    if (changed.has(i.id) || !after.has(i.id)) continue
-    const s = supportOf(i, prev)
-    if (s) riders.set(s.id, [...(riders.get(s.id) ?? []), i])
+  // Who rests on a support, as things were before the change. Asked only of the supports that
+  // move: this runs on every step of a drag, and pairing up every item gets slow in a big layout.
+  const loose = prev.filter((i) => !changed.has(i.id) && after.has(i.id) && canRide(i))
+  const ridersOf = (support: DecorItem) => {
+    const f = supportFrame(support)!
+    return loose.filter((i) => standsIn(f, i) && supportOf(i, prev)?.id === support.id)
   }
-  if (!riders.size) return next
   const out = new Map(after)
+  let carried = false
   const seen = new Set<string>()
   while (queue.length) {
     const id = queue.shift()!
@@ -166,14 +170,15 @@ export function carry(prev: DecorItem[], next: DecorItem[]): DecorItem[] {
     seen.add(id)
     const from = before.get(id)!
     const to = out.get(id)!
-    for (const r of riders.get(id) ?? []) {
+    for (const r of ridersOf(from)) {
       if (changed.has(r.id)) continue
       const moved = carryRider(r, from, to)
       if (moved === r) continue
       out.set(r.id, moved)
       changed.add(r.id)
+      carried = true
       if (supportFrame(r)) queue.push(r.id)
     }
   }
-  return next.map((i) => out.get(i.id) ?? i)
+  return carried ? next.map((i) => out.get(i.id) ?? i) : next
 }
