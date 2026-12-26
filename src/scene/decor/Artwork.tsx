@@ -1,8 +1,8 @@
-import { useTexture } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { FRAME_STYLES } from '../../decor/catalog'
 import type { ArtworkItem } from '../../model/decor'
+import { printPlane, usePrintTexture } from './printTexture'
 
 const PAPER = '#f7f5f0'
 
@@ -11,42 +11,17 @@ const PAPER = '#f7f5f0'
  * facing +z. The parent group handles position and facing.
  */
 export function Artwork({ item }: { item: ArtworkItem }) {
-  const source = useTexture(item.image)
+  const texture = usePrintTexture(item.image)
   const { w, h } = item.size
   const style = FRAME_STYLES.find((s) => s.id === item.frame.style) ?? FRAME_STYLES[1]
   const framed = style.id !== 'none' && style.id !== 'canvas'
   const mat = framed ? item.frame.mat : 0
 
-  const texture = useMemo(() => {
-    const t = source.clone()
-    t.colorSpace = THREE.SRGBColorSpace
-    t.anisotropy = 8
-    const img = source.image as { width: number; height: number } | undefined
-    const imageAspect = img ? img.width / img.height : 1
-    const printAspect = w / h
-    t.repeat.set(1, 1)
-    t.offset.set(0, 0)
-    if (item.fit === 'cover') {
-      if (imageAspect > printAspect) {
-        t.repeat.x = printAspect / imageAspect
-        t.offset.x = (1 - t.repeat.x) / 2
-      } else {
-        t.repeat.y = imageAspect / printAspect
-        t.offset.y = (1 - t.repeat.y) / 2
-      }
-    }
-    t.needsUpdate = true
-    return t
-  }, [source, w, h, item.fit])
-  useEffect(() => () => texture.dispose(), [texture])
-
-  // With "contain" the image keeps its aspect inside the print area, on paper.
-  const imageSize = useMemo<[number, number]>(() => {
-    if (item.fit === 'cover') return [w, h]
-    const img = source.image as { width: number; height: number } | undefined
-    const a = img ? img.width / img.height : 1
-    return a > w / h ? [w, w / a] : [h * a, h]
-  }, [item.fit, source, w, h])
+  const plane = useMemo(() => {
+    const img = texture.image as { width: number; height: number } | undefined
+    return printPlane(w, h, item.fit, img ? img.width / img.height : 1)
+  }, [texture, w, h, item.fit])
+  useEffect(() => () => plane.dispose(), [plane])
 
   const materials = useMemo(
     () => ({
@@ -71,7 +46,7 @@ export function Artwork({ item }: { item: ArtworkItem }) {
         <mesh position={[0, 0, 0.0015]} material={materials.paper} castShadow>
           <boxGeometry args={[w, h, 0.002]} />
         </mesh>
-        <ImagePlane size={imageSize} z={0.0027} material={materials.image} />
+        <ImagePlane geometry={plane} z={0.0027} material={materials.image} />
       </group>
     )
   }
@@ -82,7 +57,7 @@ export function Artwork({ item }: { item: ArtworkItem }) {
         <mesh position={[0, 0, fd / 2]} material={materials.frame} castShadow receiveShadow>
           <boxGeometry args={[w, h, fd]} />
         </mesh>
-        <ImagePlane size={imageSize} z={fd + 0.0005} material={materials.image} />
+        <ImagePlane geometry={plane} z={fd + 0.0005} material={materials.image} />
       </group>
     )
   }
@@ -115,15 +90,11 @@ export function Artwork({ item }: { item: ArtworkItem }) {
           <boxGeometry args={[w, h, floatLift]} />
         </mesh>
       )}
-      <ImagePlane size={imageSize} z={paperZ + floatLift + 0.0008} material={materials.image} />
+      <ImagePlane geometry={plane} z={paperZ + floatLift + 0.0008} material={materials.image} />
     </group>
   )
 }
 
-function ImagePlane({ size, z, material }: { size: [number, number]; z: number; material: THREE.Material }) {
-  return (
-    <mesh position={[0, 0, z]} material={material} receiveShadow>
-      <planeGeometry args={size} />
-    </mesh>
-  )
+function ImagePlane({ geometry, z, material }: { geometry: THREE.PlaneGeometry; z: number; material: THREE.Material }) {
+  return <mesh position={[0, 0, z]} geometry={geometry} material={material} receiveShadow />
 }
