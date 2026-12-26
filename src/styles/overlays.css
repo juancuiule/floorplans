@@ -4,6 +4,12 @@
   isolation: isolate;
 }
 
+/* Fills the window while a resize is under way: the canvas gets its new size a moment later (pacedResize.ts). */
+.scene canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .tv-video {
   background: #000;
 }

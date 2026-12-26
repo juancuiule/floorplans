@@ -12,6 +12,7 @@ import { ceilingFitting, setStructure, useStructure } from '../project/structure
 import { useView } from '../store'
 import { CameraRig } from './CameraRig'
 import { setFinishes } from './materials'
+import { PacedResizeObserver, RESIZE_INTERVAL } from './pacedResize'
 import { requestShadowUpdate, shadowOnly, takeShadowUpdate } from './shadows'
 import { SunOccluders } from './SunOccluders'
 import { daylight } from '../sun/daylight'
@@ -254,6 +255,17 @@ function Downlight({ at }: { at: Vec3 }) {
   )
 }
 
+/**
+ * How the canvas follows its container. The paced observer does the work;
+ * Canvas also measures on every window resize event, which waits for the end
+ * of a series so it does not undo the pacing.
+ */
+const CANVAS_RESIZE = {
+  scroll: true,
+  polyfill: PacedResizeObserver,
+  debounce: { scroll: 0, resize: RESIZE_INTERVAL },
+}
+
 export function Scene() {
   return (
     <Canvas
@@ -265,6 +277,7 @@ export function Scene() {
         if (!d.movingId && !v.walking && !v.tool) d.select(null)
       }}
       frameloop="demand"
+      resize={CANVAS_RESIZE}
       shadows
       // Every pixel pays for N8AO, SMAA and tone mapping; past 1.5x the extra
       // sharpness is hard to see and costs ~1.8x the fill of 1.5x.
