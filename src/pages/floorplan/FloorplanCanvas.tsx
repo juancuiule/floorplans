@@ -88,10 +88,26 @@ interface Props {
 }
 
 export function FloorplanCanvas(props: Props) {
-  const { sketch, preview, tool, fittingType, selection, onChange, onSelect, onDrawing, onMeasured, fitNonce } = props
+  const { sketch, preview, tool, fittingType, selection, onSelect, onDrawing, onMeasured, fitNonce } = props
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState<Rect>(() => framed(sketch))
-  const [drag, setDrag] = useState<Drag | null>(null)
+  const [drag, drawDrag] = useState<Drag | null>(null)
+  // The pointer can move and let go before the page draws the move (a slow
+  // computer does it all the time), and the handlers below only see what was
+  // drawn. These two hold the drag and the sketch it made as of the last event.
+  const dragNow = useRef<Drag | null>(null)
+  const undrawn = useRef<Sketch | null>(null)
+  useEffect(() => {
+    if (undrawn.current === sketch) undrawn.current = null
+  }, [sketch])
+  const setDrag = (d: Drag | null) => {
+    dragNow.current = d
+    drawDrag(d)
+  }
+  const onChange = (next: Sketch, commit: boolean) => {
+    undrawn.current = commit ? null : next
+    props.onChange(next, commit)
+  }
   const [hover, setHover] = useState<Vec2 | null>(null)
   /** Corners of the room being drawn, click by click. */
   const [outline, setOutline] = useState<Vec2[]>([])
@@ -236,6 +252,7 @@ export function FloorplanCanvas(props: Props) {
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const p = at(e)
     setHover(p)
+    const drag = dragNow.current
     if (!drag) return
     if (drag.type === 'pan') {
       const r = svg.current!.getBoundingClientRect()
@@ -304,6 +321,8 @@ export function FloorplanCanvas(props: Props) {
   }
 
   const onUp = () => {
+    const drag = dragNow.current
+    const made = undrawn.current ?? sketch
     if (drag?.type === 'draw') {
       if (drag.moved) addRoom(rectFrom(drag.from, drag.to))
       else {
@@ -315,8 +334,8 @@ export function FloorplanCanvas(props: Props) {
         else if (!last || drag.from[0] !== last[0] || drag.from[1] !== last[1]) setOutline([...outline, drag.from])
       }
     } else if (drag?.type === 'corner' || drag?.type === 'edge') {
-      onChange({ ...sketch, rooms: closeGaps(sketch.rooms, drag.id) }, true)
-    } else if (drag && drag.type !== 'pan') onChange(sketch, true)
+      onChange({ ...made, rooms: closeGaps(made.rooms, drag.id) }, true)
+    } else if (drag && drag.type !== 'pan') onChange(made, true)
     setDrag(null)
   }
 
