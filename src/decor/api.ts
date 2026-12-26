@@ -17,10 +17,12 @@ export class ApiError extends Error {}
 /** Reading a layout file: its exact text (to recognize this tab's own writes) and its parsed JSON, unchecked. */
 export type LayoutRead =
   | { ok: true; text: string; json: unknown }
-  /** No dev API: a static build answers with its index.html, or not at all. */
+  /** No API: a static build answers with its index.html. */
   | { ok: false; reason: 'no-api' }
   /** The file is not JSON (a hand edit half done). */
   | { ok: false; reason: 'broken-file' }
+  /** The server did not answer, answered with an error, or was cut off: what the layout has is not known. */
+  | { ok: false; reason: 'load-failed' }
 
 let scope = { space: '', plan: '' }
 
@@ -45,20 +47,22 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError('The server is not answering')
   }
-  const body = (await res.json().catch(() => ({}))) as T & { message?: string; error?: string }
-  if (!res.ok) throw new ApiError(body.message ?? body.error ?? `Request failed (${res.status})`)
+  const body = (await res.json().catch(() => null)) as (T & { message?: string; error?: string }) | null
+  if (!res.ok) throw new ApiError(body?.message ?? body?.error ?? `Request failed (${res.status})`)
+  if (body === null) throw new ApiError('The answer from the server was cut off')
   return body
 }
 
 export async function readLayout(slug: string | null): Promise<LayoutRead> {
-  let res: Response
+  let text: string
   try {
-    res = await fetch(`${planBase()}/decor${fileQuery(slug)}`)
+    const res = await fetch(`${planBase()}/decor${fileQuery(slug)}`)
+    if (!res.ok) return { ok: false, reason: 'load-failed' }
+    if (/html/.test(res.headers.get('Content-Type') ?? '')) return { ok: false, reason: 'no-api' }
+    text = await res.text()
   } catch {
-    return { ok: false, reason: 'no-api' }
+    return { ok: false, reason: 'load-failed' }
   }
-  if (!res.ok || /html/.test(res.headers.get('Content-Type') ?? '')) return { ok: false, reason: 'no-api' }
-  const text = await res.text()
   try {
     return { ok: true, text, json: JSON.parse(text) as unknown }
   } catch {
@@ -66,20 +70,27 @@ export async function readLayout(slug: string | null): Promise<LayoutRead> {
   }
 }
 
-/** The layout file's text as it is on disk, or null when it cannot be read. */
-export async function readLayoutText(slug: string | null): Promise<string | null> {
-  return fetch(`${planBase()}/decor${fileQuery(slug)}`)
-    .then((r) => r.text())
-    .catch(() => null)
+/** The layout file's text as it is on disk. */
+export async function readLayoutText(slug: string | null): Promise<string> {
+  const res = await fetch(`${planBase()}/decor${fileQuery(slug)}`)
+  if (!res.ok) throw new ApiError(`Request failed (${res.status})`)
+  return res.text()
 }
 
-/** Writes a serialized layout. Failures are dropped: the next change saves again. */
-export async function writeLayout(slug: string | null, body: string): Promise<void> {
-  await fetch(`${planBase()}/decor${fileQuery(slug)}`, {
+/** Browsers refuse requests that outlive the page above 64 KB in all; larger ones go the ordinary way. */
+const KEEPALIVE_BYTES = 60_000
+/** A write nobody answered in this long is given up, so the next one can go. */
+const WRITE_TIMEOUT_MS = 60_000
+
+/** Writes a serialized layout; `leaving` lets the request outlive the page if it is small enough. */
+export async function writeLayout(slug: string | null, body: string, leaving = false): Promise<void> {
+  await call<unknown>(`${planBase()}/decor${fileQuery(slug)}`, {
     method: 'PUT',
     body,
     headers: { 'Content-Type': 'application/json' },
-  }).catch(() => {})
+    keepalive: leaving && new Blob([body]).size < KEEPALIVE_BYTES,
+    signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
+  })
 }
 
 /** Another plan of the open space: the plan and its main layout, unchecked. */

@@ -111,7 +111,7 @@ describe('load', () => {
   it('reports that saving is unavailable without the dev API and never writes', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => Promise.reject(new Error('offline'))),
+      vi.fn(async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } })),
     )
     const { useDecor } = await freshStore()
     await useDecor.getState().load()
