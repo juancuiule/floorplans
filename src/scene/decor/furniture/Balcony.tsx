@@ -133,6 +133,27 @@ const CELL_PLANTS: PlantSpecies[] = ['succulent', 'haworthia', 'aloe', 'succulen
 const CELL_POT = 0.1
 
 /**
+ * The plant in one cell. It keeps its geometry while the wall changes around it,
+ * so a slider step only builds the plants it adds.
+ */
+function CellPlant({ species, seed }: { species: PlantSpecies; seed: string }) {
+  const model = useMemo(() => buildPlant(species, 'clay', seed), [species, seed])
+  useEffect(() => () => model.parts.forEach((p) => p.geometry.dispose()), [model])
+  return (
+    <group scale={CELL_POT / 2 / POT_SIZES[species].r}>
+      {model.parts.map((p) => (
+        <mesh
+          key={p.mat}
+          geometry={p.geometry}
+          material={p.mat === 'pot' ? potMaterial('clay') : MATS[p.mat]}
+          castShadow
+        />
+      ))}
+    </group>
+  )
+}
+
+/**
  * Concrete blocks laid on their side in running bond, the two cells of each
  * block open to the front; some cells hold a small potted succulent.
  */
@@ -169,16 +190,6 @@ export function PlanterWall({ item }: { item: FurnitureItem }) {
     }
     return out.filter(() => r() < share)
   }, [blocks, share, item.id])
-  const plants = useMemo(
-    () =>
-      cells.map((c, i) => {
-        const species = CELL_PLANTS[i % CELL_PLANTS.length]
-        const model = buildPlant(species, 'clay', `${item.id}${i}`)
-        return { ...c, species, model, scale: CELL_POT / 2 / POT_SIZES[species].r }
-      }),
-    [cells, item.id],
-  )
-  useEffect(() => () => plants.forEach((p) => p.model.parts.forEach((q) => q.geometry.dispose())), [plants])
   return (
     <group>
       {blocks.map((b, k) => {
@@ -200,16 +211,9 @@ export function PlanterWall({ item }: { item: FurnitureItem }) {
           </group>
         )
       })}
-      {plants.map((p, i) => (
-        <group key={i} position={[p.x, p.y + shell + 0.004, 0.02]} scale={p.scale} rotation={[0, i * 1.7, 0]}>
-          {p.model.parts.map((q) => (
-            <mesh
-              key={q.mat}
-              geometry={q.geometry}
-              material={q.mat === 'pot' ? potMaterial('clay') : MATS[q.mat]}
-              castShadow
-            />
-          ))}
+      {cells.map((c, i) => (
+        <group key={i} position={[c.x, c.y + shell + 0.004, 0.02]} rotation={[0, i * 1.7, 0]}>
+          <CellPlant species={CELL_PLANTS[i % CELL_PLANTS.length]} seed={`${item.id}${i}`} />
         </group>
       ))}
     </group>

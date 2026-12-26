@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { PLANTS, POTS } from '../../src/decor/catalog'
 import type { PlantSpecies, PotStyle } from '../../src/model/decor'
 import { buildPlant, POT_SIZES, seeded, type PlantModel } from '../../src/scene/decor/plantGeometry'
+import { PLANT_SHAPES } from './plantShapes'
 
 const SPECIES = Object.keys(PLANTS) as PlantSpecies[]
 const TRAILING = new Set<PlantSpecies>(['pothos', 'burro', 'collection', 'windowBox'])
@@ -12,6 +13,29 @@ const POT_STYLES = POTS.map((p) => p.id) as PotStyle[]
 const vertexCount = (m: PlantModel) => m.parts.reduce((n, p) => n + p.geometry.getAttribute('position').count, 0)
 const positions = (m: PlantModel) =>
   m.parts.map((p) => `${p.mat}:${Array.from(p.geometry.getAttribute('position').array as Float32Array).join(',')}`)
+
+/** Vertices per material in draw order, then weighted sums of the positions, normals and uvs, then the bounds. */
+function shape(m: PlantModel): [string, number[]] {
+  const box = new THREE.Box3()
+  for (const p of m.parts) {
+    p.geometry.computeBoundingBox()
+    box.union(p.geometry.boundingBox!)
+  }
+  // The weights make a sum change when vertices move or trade places.
+  const sums = ['position', 'normal', 'uv'].map((name) => {
+    let sum = 0
+    let i = 0
+    for (const p of m.parts) for (const x of p.geometry.getAttribute(name).array) sum += x * ((i++ % 7) + 1)
+    return sum
+  })
+  return [
+    m.parts.map((p) => `${p.mat} ${p.geometry.getAttribute('position').count}`).join(', '),
+    [...sums, ...box.min.toArray(), ...box.max.toArray()],
+  ]
+}
+
+/** How many geometries three has created so far, counting the one made to find out. */
+const geometriesSoFar = () => new THREE.BufferGeometry().id
 
 function expectSane(m: PlantModel) {
   expect(m.parts.length).toBeGreaterThan(0)
@@ -112,6 +136,30 @@ describe('buildPlant', () => {
     expect(m.parts.map((p) => p.mat)).toContain('pot')
     // It is a long planter, wider than deep.
     expect(box.max.x - box.min.x).toBeGreaterThan(box.max.z - box.min.z)
+  })
+
+  it('covers every species with recorded shapes', () => {
+    expect(new Set(PLANT_SHAPES.map(([sp]) => sp))).toEqual(new Set(SPECIES))
+  })
+
+  // A plant is known by its seed: saved layouts must keep showing the same one.
+  it.each(PLANT_SHAPES)('%s in %s, seed %s %o keeps its shape', (sp, pot, seed, opts, parts, numbers) => {
+    const [gotParts, got] = shape(buildPlant(sp, pot, seed, opts))
+    expect(gotParts).toBe(parts)
+    expect(got).toHaveLength(numbers.length)
+    // Tolerates rounding, not a leaf out of place.
+    got.forEach((x, i) => expect(x, `number ${i}`).toBeCloseTo(numbers[i], 2))
+  })
+
+  it('creates a few geometries per strand of beads, not one per bead', () => {
+    const created = (sp: PlantSpecies, opts?: { count: number; spread: number }) => {
+      const before = geometriesSoFar()
+      buildPlant(sp, 'clay', 'count', opts)
+      return geometriesSoFar() - before - 1
+    }
+    expect(created('burro')).toBeLessThan(40)
+    expect(created('windowBox')).toBeLessThan(600)
+    expect(created('collection', { count: 29, spread: 1.2 })).toBeLessThan(2000)
   })
 
   it('a clay pot comes with a saucer', () => {
