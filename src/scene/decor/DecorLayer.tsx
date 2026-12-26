@@ -486,11 +486,12 @@ function OutlineBox({
       invalidate()
     }
   }, [scene, helper, invalidate])
+  // After the item has settled whether it shows (priority 0), before the frame is drawn (1).
   useFrame(() => {
     const t = target.current
     if (!t) return
     helper.visible = t.visible
     helper.box.setFromObject(t).expandByScalar(0.02)
-  })
+  }, 0.5)
   return null
 }
