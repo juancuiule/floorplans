@@ -412,6 +412,7 @@ test('e2e smoke', async ({ page }) => {
     const back = await fetch(`${planApi(BASE_URL)}/layouts?file=e2e-smoke-renamed`, {
       method: 'PATCH',
       body: JSON.stringify({ name: 'e2e smoke' }),
+      headers: { 'Content-Type': 'application/json' },
     })
     assert.equal((await back.json()).slug, DECOR)
     assert.equal((await dropLayout(LAYOUT_B)).status, 200)
