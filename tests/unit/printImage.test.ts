@@ -25,7 +25,11 @@ const entry = (name: string) => ({ name, url: image(name), thumbnail: small(name
 let shown: string[]
 let close = async () => {}
 
-const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 5)))
+/** With fake timers: lets time pass, then what React asked for at the end of it load. */
+const lateFor = async (ms: number) => {
+  for (const t of [ms, 1, 1]) await act(() => vi.advanceTimersByTimeAsync(t))
+}
+const settle = () => (vi.isFakeTimers() ? lateFor(5) : act(() => new Promise<void>((r) => setTimeout(r, 5))))
 const answer = async (url: string, ok = true) => {
   const end = waiting.get(url)
   if (!end) throw new Error(`Not asked for: ${url}. Asked: ${asked.join(', ')}`)
@@ -78,6 +82,7 @@ beforeEach(() => {
   useDecor.setState({ library: [], libraryAnswered: false })
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await close()
   // Nothing stays on its way into the next test.
   while (waiting.size) await answer([...waiting.keys()][0])
@@ -141,4 +146,109 @@ it('falls back to the image when a copy does not load, and keeps the thumbnail w
   await answer(image('t-b'), false)
   expect(shown.at(-1)).toBe(small('t-b'))
   expect(isLoading()).toBe(false)
+})
+
+it('shows the image itself when the list hangs, and stays with it when the list comes late', async () => {
+  vi.useFakeTimers()
+  await hang(image('u-a'))
+  expect(asked).toEqual([])
+  await lateFor(3000)
+  expect(asked).toEqual([image('u-a')])
+  useDecor.setState({ library: [entry('u-a')] as never, libraryAnswered: true })
+  waiting.get(image('u-a'))!(true)
+  waiting.clear()
+  await lateFor(5)
+  expect(shown.at(-1)).toBe(image('u-a'))
+  expect(asked).toEqual([image('u-a')])
+})
+
+it('shows the image itself when the list cannot be read', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('cut')))
+  await hang(image('v-a'))
+  await useDecor.getState().refreshLibrary()
+  await settle()
+  vi.unstubAllGlobals()
+  await answer(image('v-a'))
+  expect(shown.at(-1)).toBe(image('v-a'))
+})
+
+it('one thumbnail that hangs holds back neither the other prints nor its own for long', async () => {
+  vi.useFakeTimers()
+  useDecor.setState({ library: [entry('w-a'), entry('w-b')] as never, libraryAnswered: true })
+  await hang(image('w-a'), image('w-b'))
+  waiting.get(small('w-b'))!(true)
+  waiting.delete(small('w-b'))
+  await lateFor(4900)
+  expect(asked).toEqual([small('w-a'), small('w-b')])
+  await lateFor(200)
+  expect(asked.slice(2)).toEqual([scene('w-a'), scene('w-b')])
+  for (const n of ['w-a', 'w-b']) {
+    waiting.get(scene(n))!(true)
+    waiting.delete(scene(n))
+  }
+  await lateFor(5)
+  expect(shown.slice(-2).sort()).toEqual([scene('w-a'), scene('w-b')])
+  // The thumbnail that comes after all does not take its place.
+  waiting.get(small('w-a'))!(true)
+  waiting.delete(small('w-a'))
+  await lateFor(5)
+  expect(shown.at(-1)).not.toBe(small('w-a'))
+})
+
+it('a print left with its thumbnail asks for its picture again: a few times, then when back online', async () => {
+  vi.useFakeTimers()
+  useDecor.setState({ library: [entry('x-a')] as never, libraryAnswered: true })
+  await hang(image('x-a'))
+  const all = async (ok: boolean) => {
+    for (let i = 0; i < 4 && waiting.size; i++) {
+      for (const [url, end] of [...waiting]) {
+        waiting.delete(url)
+        end(ok || url === small('x-a'))
+      }
+      await lateFor(5)
+    }
+  }
+  await all(false)
+  expect(shown.at(-1)).toBe(small('x-a'))
+  expect(isLoading()).toBe(false)
+  for (let s = 0; s < 300; s++) {
+    await lateFor(1000)
+    await all(false)
+  }
+  // The copy and the image, once and then four times more.
+  expect(asked.filter((u) => u === scene('x-a'))).toHaveLength(5)
+  expect(asked.filter((u) => u === image('x-a'))).toHaveLength(5)
+  await act(async () => void window.dispatchEvent(new Event('online')))
+  await lateFor(5)
+  await all(true)
+  expect(shown.at(-1)).toBe(scene('x-a'))
+})
+
+it("shows another space's image as it is, without waiting for this one's list", async () => {
+  const other = '/api/spaces/s2/artwork/y.png'
+  await hang(other)
+  expect(asked).toEqual([other])
+  await answer(other)
+  expect(shown.at(-1)).toBe(other)
+})
+
+it('keeps the picture of an image uploaded while the page is open when its copies are made', async () => {
+  await list([])
+  useDecor.setState({ library: [{ name: 'z-a', url: image('z-a') }] })
+  await hang(image('z-a'))
+  await answer(image('z-a'))
+  await list([entry('z-a')])
+  await close()
+  await hang(image('z-a'))
+  expect(asked).toEqual([image('z-a')])
+  expect(shown.at(-1)).toBe(image('z-a'))
+})
+
+it('shows the image when it was replaced and the copies in the list are gone', async () => {
+  await list([entry('n-a')])
+  await hang(image('n-a'))
+  await answer(small('n-a'), false)
+  await answer(scene('n-a'), false)
+  await answer(image('n-a'))
+  expect(shown.at(-1)).toBe(image('n-a'))
 })

@@ -81,6 +81,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `smoke` | Switches views, opens each panel tab and places an artwork, a plant, lamps and a desk through the UI, then checks the saved layout through the dev API; layouts menu, A/B, finishes. |
 | `walk-measure` | Walks through the flat (entry, passage, balcony, walls), measures on the floor and checks the clearance overlay. |
 | `walls` | Takes the hall ↔ main room wall out in the Room tab, checks the saved layout, walks through where it stood and puts it back. |
+| `print-copies` | Opens a wall of prints with their scene copies held back, then lets them in: no thumbnail stays, and 20 rounds of deleting, undoing and switching layouts leave the GPU with the textures it had. |
 | `panel` | Breaks and fixes a layout file by hand (saving pauses, then resumes) and checks the edit bar clears the panel on a phone. |
 | `shortcuts` | Every documented keyboard shortcut does what the shortcuts popover says. |
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
