@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import type { PlantItem } from '../../model/decor'
 import { buildPlant, POT_SIZES } from './plantGeometry'
 import { MATS, potMaterial } from './plantMaterials'
@@ -10,10 +10,13 @@ export function Plant({ item }: { item: PlantItem }) {
   const pot = clay ? 'clay' : item.pot
   const fit = clay ? Number(item.potSize) / 200 / POT_SIZES[item.species].r : 1
   const seed = item.seed ?? item.id
-  const model = useMemo(
-    () => buildPlant(item.species, pot, seed, { count: item.count, spread: item.spread }),
-    [item.species, pot, seed, item.count, item.spread],
-  )
+  const { species, count, spread } = item
+  const key = JSON.stringify([species, pot, seed, count, spread])
+  // State rather than a memo: the next model reuses what it can of the last one, whose
+  // arrays can still be read once its geometries are disposed of.
+  const [built, setBuilt] = useState(() => ({ key, model: buildPlant(species, pot, seed, { count, spread }) }))
+  if (built.key !== key) setBuilt({ key, model: buildPlant(species, pot, seed, { count, spread }, built.model) })
+  const { model } = built
   useEffect(() => () => model.parts.forEach((p) => p.geometry.dispose()), [model])
   return (
     <group scale={item.scale * fit}>
