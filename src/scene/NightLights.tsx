@@ -11,8 +11,8 @@ import { atTimeControls, offThePlan, shadersAhead } from './shadersAhead'
  * (`visible={false}`, which three.js skips) and are switched on here, just
  * before each frame, so their count can be kept steady: spare black lights
  * round it up and stand in for those on a wall that is cut away, and the
- * shaders for the next count (by day, the evening's) are built while the scene
- * is idle.
+ * shaders for the next count (by day, the evening's) are built while the person
+ * is at the controls that may ask for them.
  */
 export function NightLights() {
   // Read by React like <Lights> does, so the sun's shadow and these lights change in the same frame.
