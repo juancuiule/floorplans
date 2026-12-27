@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { nightLightsIn, quickToBuild, shaderLights, STEP } from '../../src/scene/lightCount'
+import { lightTheEvening, nightLightsIn, quickToBuild, shaderLights, STEP } from '../../src/scene/lightCount'
 
 const CARD = 1024
 
@@ -66,5 +66,57 @@ describe('nightLightsIn', () => {
     wall.visible = false
     expect(nightLightsIn(scene).point).toHaveLength(2)
     expect(count()).toEqual(before)
+  })
+})
+
+describe('lightTheEvening', () => {
+  /** What three.js takes from each light it finds: everything visible, with the place it shines from and to. */
+  const seen = (scene: THREE.Scene) => {
+    const all: string[] = []
+    scene.updateMatrixWorld()
+    scene.traverseVisible((o) => {
+      if (!(o instanceof THREE.PointLight || o instanceof THREE.SpotLight) || o.intensity === 0) return
+      const { type, intensity, distance, decay, color, matrixWorld } = o
+      const spot = o instanceof THREE.SpotLight ? [o.angle, o.penumbra, o.target.matrixWorld.toArray()] : []
+      all.push(JSON.stringify([type, intensity, distance, decay, color.getHex(), matrixWorld.toArray(), spot]))
+    })
+    return all.sort()
+  }
+
+  it('lights what plain three.js lights would, whatever is hidden, in 200 random homes', () => {
+    let seed = 1
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const spares = new THREE.Group()
+    for (let home = 0; home < 200; home++) {
+      const scene = new THREE.Scene()
+      const lights: THREE.Light[] = []
+      const parents: THREE.Object3D[] = [scene]
+      for (let i = 0; i < 12; i++) {
+        // Walls, furniture and drafts: some hidden, some inside others.
+        const group = new THREE.Group()
+        group.position.set(random() * 9, random() * 3, random() * 9)
+        group.rotation.y = random() * 6
+        group.visible = random() > 0.3
+        parents[Math.floor(random() * parents.length)].add(group)
+        parents.push(group)
+      }
+      for (let i = Math.floor(random() * 30); i > 0; i--) {
+        const color = Math.floor(random() * 0xffffff)
+        const light =
+          random() < 0.3
+            ? new THREE.SpotLight(color, 0.1 + random() * 9, random() * 7, random(), random(), 2)
+            : new THREE.PointLight(color, 0.1 + random() * 9, random() * 7, 2)
+        light.userData.nightLight = light instanceof THREE.SpotLight ? 'spot' : 'point'
+        light.position.set(random(), random() * 3, random())
+        parents[Math.floor(random() * parents.length)].add(light)
+        lights.push(light)
+      }
+      const plain = seen(scene)
+      // As <LampLight> mounts them, or as the frame before left them.
+      for (const l of lights) l.visible = random() < 0.5
+      scene.add(spares)
+      lightTheEvening(scene, spares, new THREE.Camera(), CARD)
+      expect(seen(scene)).toEqual(plain)
+    }
   })
 })

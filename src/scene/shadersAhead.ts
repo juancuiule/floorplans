@@ -1,13 +1,16 @@
 // Builds shader programs before the frame that needs them, so that frame does
-// not wait for the graphics driver. One program at a time, and only while
-// nothing is drawn and nobody touches the page: they build outside the page's
-// thread, but the driver holds up drawing for a moment as each is finished.
+// not wait for the graphics driver. They build outside the page's thread, but
+// the driver holds up drawing for a moment as each is finished. So: a few at a
+// time, only while nothing is drawn, and only while the person is at controls
+// that may need them, where they are not moving the view.
 
 import * as THREE from 'three'
 import type { LightCount } from './lightCount'
 
-/** How long nothing may have been drawn, moved or pressed before building starts, in ms. */
+/** How long nothing may have been drawn before building starts, in ms. */
 const QUIET = 200
+/** How many programs may be building. */
+const AT_ONCE = 2
 /** Longest stretch of work without giving the page a turn, in ms. */
 const SLICE = 8
 
@@ -32,8 +35,15 @@ const materialsOf = (o: THREE.Object3D): THREE.MeshStandardMaterial[] =>
   // Lit materials are all MeshStandardMaterial here; the others do not depend on the lights.
   o instanceof THREE.Mesh ? [o.material].flat().filter((m) => m.isMeshStandardMaterial) : []
 
-/** What may come right before the view or something in it moves. */
-const INPUTS = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const
+/** What tells where the person is on the page. */
+const INPUTS = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focusin'] as const
+
+/** Whether what was pointed at, pressed or focused last is a place to build at. */
+export type Place = (at: Element) => boolean
+/** The controls that can turn the day into the evening. */
+export const atTimeControls: Place = (at) => at.closest('[data-time-controls]') !== null
+/** Anywhere but the plan: a lamp is picked in the panel. */
+export const offThePlan: Place = (at) => at.closest('.toolbar, .panel, .popover') !== null
 
 /**
  * Whether to build anything unasked: not for someone saving data, nor where
@@ -51,8 +61,12 @@ const turn = () => new Promise((r) => setTimeout(r))
 
 export function shadersAhead() {
   let timer: ReturnType<typeof setTimeout> | undefined
-  /** Goes up with every frame and input; building stops when it does. */
+  /** Goes up with every frame, and when the person leaves the place to build at; building stops when it does. */
   let run = 0
+  let lastFrame = 0
+  let at: Element | null = null
+  let place: Place = () => false
+  let tabbed = false
   /** What to build, until all of it is. */
   let wanted: (() => Ahead | null) | null = null
   /** Per count of lights, the version of each material its program was built for. */
@@ -91,47 +105,74 @@ export function shadersAhead() {
     const key = `${lights.spots} ${lights.points}`
     const done = built.get(key) ?? new WeakMap<THREE.Material, number>()
     built.set(key, done)
-    const meshes: THREE.Mesh[] = []
-    scene.traverse((o) => void (materialsOf(o).length && meshes.push(o as THREE.Mesh)))
-    const stage = eveningStage(lights)
-    let since = performance.now()
-    for (const mesh of meshes) {
-      for (const m of materialsOf(mesh)) {
-        const sides = sidesOf(m)
+    const queue: { mesh: THREE.Mesh; m: THREE.Material }[] = []
+    const queued = new Set<THREE.Material>()
+    const add = (o: THREE.Object3D, hidden: boolean) => {
+      for (const m of materialsOf(o)) {
+        if (!m.visible && !hidden) continue
         // three.js counts up the version of glass with every frame, so once will do for it.
-        if (sides.length > 1 ? done.has(m) : done.get(m) === m.version) continue
-        for (const side of sides) {
-          if (gl.getContext().isContextLost()) return true
-          const ready = compile(gl, mesh, m, side, camera, stage)
-          await ready
+        if (queued.has(m) || (sidesOf(m).length > 1 ? done.has(m) : done.get(m) === m.version)) continue
+        queued.add(m)
+        queue.push({ mesh: o as THREE.Mesh, m })
+      }
+    }
+    // What the next frame needs comes first, then what is hidden for now.
+    scene.traverseVisible((o) => add(o, false))
+    scene.traverse((o) => add(o, true))
+    const stage = eveningStage(lights)
+    const work = async () => {
+      let since = performance.now()
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const { mesh, m } = next
+        for (const side of sidesOf(m)) {
+          if (gl.getContext().isContextLost()) return
+          await compile(gl, mesh, m, side, camera, stage)
           if (performance.now() - since > SLICE) {
             await turn()
             since = performance.now()
           }
-          if (run !== mine) return false
+          if (run !== mine) return
         }
         done.set(m, m.version)
       }
     }
-    return true
+    await Promise.all(Array.from({ length: AT_ONCE }, work))
+    return run === mine
   }
 
-  function whenQuiet(next: () => Ahead | null) {
+  function plan() {
     run++
     clearTimeout(timer)
-    wanted = next
-    timer = setTimeout(async () => {
-      const ahead = next()
-      if (!ahead || !welcome(ahead.gl) || (await build(ahead))) wanted = null
-    }, QUIET)
+    if (!wanted || !at || !place(at)) return
+    const next = wanted
+    timer = setTimeout(
+      async () => {
+        const ahead = next()
+        if (!ahead || !welcome(ahead.gl) || (await build(ahead))) if (wanted === next) wanted = null
+      },
+      Math.max(0, lastFrame + QUIET - performance.now()),
+    )
   }
-  const onInput = () => {
-    if (wanted) whenQuiet(wanted)
+  function onInput(e: Event) {
+    // A popover that closes hands its focus back: only focus moved with Tab is the person's own.
+    if (e.type === 'focusin' && !tabbed) return
+    const key = e instanceof KeyboardEvent ? e.key : null
+    if (key !== null) tabbed = key === 'Tab'
+    const was = at !== null && place(at)
+    // Any other key may be a shortcut that moves the view.
+    const moves = key !== null && !['Tab', 'Enter', ' '].includes(key)
+    at = !moves && e.target instanceof Element ? e.target : null
+    if ((at !== null && place(at)) !== was) plan()
   }
 
   return {
-    /** Call after every frame: builds what `next` asks for once no frame or input has followed for a while. */
-    afterFrame: whenQuiet,
+    /** Call after every frame: builds what `next` asks for once no other has followed for a while and the person is at `where`. */
+    afterFrame(next: () => Ahead | null, where: Place) {
+      lastFrame = performance.now()
+      wanted = next
+      place = where
+      plan()
+    },
     /** Starts listening for input; returns what stops it all. */
     start() {
       for (const type of INPUTS) window.addEventListener(type, onInput, { capture: true, passive: true })

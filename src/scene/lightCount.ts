@@ -3,7 +3,7 @@
 // count means new shader programs, and the page stands still while the
 // graphics driver builds them. NightLights.tsx uses this to keep the count steady.
 
-import type * as THREE from 'three'
+import * as THREE from 'three'
 
 /** Point lights are rounded up to a multiple of this with spare, black ones. Each spare costs a little on every pixel. */
 export const STEP = 2
@@ -62,4 +62,39 @@ export function nightLightsIn(root: THREE.Object3D) {
   }
   visit(root, true)
   return found
+}
+
+/** The `count` of them nearest the camera; for any home a graphics card can take, that is all. */
+function nearest(lights: THREE.Object3D[], count: number, camera: THREE.Camera): THREE.Object3D[] {
+  if (count >= lights.length) return lights
+  const distance = new Map(lights.map((l) => [l, l.getWorldPosition(new THREE.Vector3()).distanceTo(camera.position)]))
+  return lights.sort((a, b) => distance.get(a)! - distance.get(b)!).slice(0, count)
+}
+
+/** Black, and far from any surface. */
+function spareLight() {
+  const light = new THREE.PointLight(0, 0)
+  light.position.set(0, -1000, 0)
+  return light
+}
+
+/**
+ * Lights what is marked as a light of the evening under `scene` and is not
+ * inside something hidden, and as many of the black `spares` as keep the count
+ * steady.
+ */
+export function lightTheEvening(
+  scene: THREE.Object3D,
+  spares: THREE.Object3D,
+  camera: THREE.Camera,
+  maxVectors: number,
+) {
+  const { spot, point, away } = nightLightsIn(scene)
+  const count = shaderLights({ spots: spot.length, points: point.length + away }, maxVectors)
+  for (const l of [...spot, ...point]) l.visible = false
+  for (const l of nearest(spot, count.spots, camera)) l.visible = true
+  for (const l of nearest(point, count.points, camera)) l.visible = true
+  const missing = count.points - point.length
+  while (spares.children.length < missing) spares.add(spareLight())
+  spares.children.forEach((s, i) => (s.visible = i < missing))
 }

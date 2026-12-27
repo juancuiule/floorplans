@@ -1,5 +1,6 @@
-// The shaders for the evening and for one more lamp are built ahead, while the
-// scene is idle (src/scene/NightLights.tsx): neither waits for them.
+// The shaders for the evening are built ahead once the pointer is at the time
+// controls, and those for one more lamp once it is at the panel
+// (src/scene/NightLights.tsx): neither waits for them.
 import { expect, test } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { BASE_URL, idle } from './lib.mjs'
@@ -62,7 +63,16 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
   let before = await waitedFor()
   expect(before, 'the first frames build theirs').toBeGreaterThan(0)
 
-  await page.locator('canvas').press('l')
+  // Nothing is built for someone who only looks around.
+  const opened = await built()
+  await page.locator('canvas').hover()
+  await settled()
+  expect((await built()) - opened, 'built with the pointer on the plan').toBe(0)
+  await page.locator('.time-trigger').hover()
+  await settled()
+  expect((await built()) - opened, 'built with the pointer at the time controls').toBeGreaterThan(0)
+  await page.locator('.time-trigger').click()
+  await page.getByRole('radio', { name: 'Evening' }).click()
   await page.waitForTimeout(300)
   expect((await waitedFor()) - before, 'lit programs built by switching to the evening').toBe(0)
   const lit = () =>
@@ -73,6 +83,7 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
     })
   expect(await lit(), 'lamps lit').toBe(2)
 
+  await page.locator('.panel').hover()
   await settled()
   before = await waitedFor()
   const add = (item) =>
@@ -96,6 +107,7 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
   await move(-100)
   await page.waitForTimeout(300)
   expect(await lit(), 'lamps lit with one out of sight').toBe(2)
+  await page.keyboard.press('Escape')
   await page.locator('canvas').press('l')
   await page.waitForTimeout(300)
   await move(0)

@@ -98,7 +98,7 @@ export function SunControl() {
   const clock = formatMinutes(minute)
 
   return (
-    <div className="group time-control" role="group" aria-label="Time of day">
+    <div className="group time-control" data-time-controls role="group" aria-label="Time of day">
       <button
         type="button"
         className="time-play"
@@ -229,6 +229,7 @@ function SunPopover({ onClose, triggerRef }: { onClose: () => void; triggerRef: 
     <div
       ref={ref}
       className="popover sun-pop"
+      data-time-controls
       role="dialog"
       aria-labelledby={`${id}-title`}
       tabIndex={-1}
