@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import type { EffectComposer, Pass, ToneMappingMode } from 'postprocessing'
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { takeLoneFrame } from './loneFrame'
 import { SoftPicture } from './softPicture'
 import { isSoftwareRenderer, rendererName } from './softwareRenderer'
 
@@ -54,7 +55,8 @@ function SoftWhileMoving({
   // Just before the composer (priority 1): draw in its place, or let it draw.
   useFrame(({ gl, scene, camera }) => {
     const passes = composer.current?.passes ?? []
-    window.__soft = !rested.current && passes.length > 1
+    const lone = takeLoneFrame() && !window.__soft
+    window.__soft = !rested.current && !lone && passes.length > 1
     rested.current = false
     clearTimeout(timer.current)
     if (!window.__soft) return

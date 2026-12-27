@@ -1,4 +1,4 @@
-import { invalidate, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { FurnitureItem } from '../../../model/decor'
@@ -7,6 +7,7 @@ import { seeded } from '../plantGeometry'
 import { B, Rod } from './common'
 import { mat } from './furnitureMaterials'
 import { GLAZES, glazeMaterial, SPECKLED, WHITE_GLAZE } from './glaze'
+import { loneFrame } from '../../loneFrame'
 
 // ---------- glass room divider ----------
 
@@ -384,7 +385,7 @@ export function RetroClock({ item }: { item: FurnitureItem }) {
   const hands = useRef<{ hour: THREE.Object3D | null; minute: THREE.Object3D | null }>({ hour: null, minute: null })
   // Only the minute hand moves visibly: a redraw every 10 s is plenty.
   useEffect(() => {
-    const id = setInterval(() => invalidate(), 10_000)
+    const id = setInterval(loneFrame, 10_000)
     return () => clearInterval(id)
   }, [])
   useFrame(() => {

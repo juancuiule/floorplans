@@ -2,8 +2,9 @@
 // (src/scene/MovingPicture.tsx). The renderer's name tells, so the test gives it
 // one, whatever this machine draws with.
 import { expect, test } from '@playwright/test'
+import { copyFileSync } from 'node:fs'
 import { BASE_URL, idle, watchErrors } from './lib.mjs'
-import { appUrl } from './space.mjs'
+import { appUrl, layoutFile } from './space.mjs'
 
 const url = `${appUrl(BASE_URL)}&view=iso-balcony&decor=test-moving&dims=0&sun=15:00&date=2026-12-21`
 
@@ -12,6 +13,7 @@ const NO_CARD = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x00
 
 /** Opens the scene as if `renderer` drew it, and waits until it is still. */
 async function open(page, renderer) {
+  copyFileSync('tests/e2e/fixtures/clock.json', layoutFile('test-moving')) // only a clock on the wall
   await page.addInitScript((renderer) => {
     const getParameter = WebGL2RenderingContext.prototype.getParameter
     WebGL2RenderingContext.prototype.getParameter = function (name) {
@@ -88,4 +90,19 @@ test('without one it is, while things move, then one full picture', async ({ pag
   await page.waitForTimeout(1500)
   expect(await page.evaluate(() => window.__frames), 'nothing renders while idle').toBe(frames)
   expect(errors).toEqual([])
+})
+
+test('the hands of a clock move without a soft picture', async ({ page }) => {
+  // They ask for a frame every 20 s; here, every 2 s.
+  await page.addInitScript(() => {
+    const setInterval = window.setInterval
+    window.setInterval = (run, ms, ...rest) => setInterval(run, ms === 20_000 ? 2000 : ms, ...rest)
+  })
+  await page.addInitScript(() => (window.__frames = 50)) // no warm-up frames
+  await open(page, NO_CARD)
+  await page.evaluate(() => (window.__pictures = []))
+  await page.waitForTimeout(5000)
+  const pictures = await page.evaluate(() => window.__pictures)
+  expect(pictures).toContain('full')
+  expect(pictures).not.toContain('soft')
 })
