@@ -2,6 +2,7 @@ import { invalidate, type ThreeElements } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { raycastOutline } from './pick'
 
 /**
  * Static batching: after each render, the meshes and outline segments under
@@ -116,6 +117,7 @@ function mergeStatic(root: THREE.Object3D): () => void {
     if (!merged) continue
     merged.computeBoundingSphere()
     const out = b.kind === 'mesh' ? new THREE.Mesh(merged, b.material) : new THREE.LineSegments(merged, b.material)
+    if (b.kind === 'lines') out.raycast = raycastOutline
     out.castShadow = b.castShadow
     out.receiveShadow = b.receiveShadow
     out.renderOrder = b.renderOrder
@@ -135,7 +137,8 @@ function mergeStatic(root: THREE.Object3D): () => void {
     }
     for (const o of hidden) {
       o.visible = true
-      delete (o as Partial<THREE.Mesh>).raycast
+      if ((o as THREE.LineSegments).isLineSegments) o.raycast = raycastOutline
+      else delete (o as Partial<THREE.Mesh>).raycast
     }
   }
 }

@@ -4,6 +4,7 @@ import { CONDENSER_H, SPEAKER_W } from '../../../decor/furnitureCatalog'
 import type { FurnitureItem } from '../../../model/decor'
 import type { Vec3 } from '../../../model/types'
 import { sharedEdgeMaterial } from '../../materials'
+import { raycastOutline } from '../../pick'
 import { B, Rod } from './common'
 import { mat, transparent } from './furnitureMaterials'
 
@@ -47,7 +48,7 @@ function S({ g, m, p, r, s, edges = true, shadow = true }: SProps) {
   return (
     <group position={p} rotation={r} scale={s}>
       <mesh geometry={g} material={m} castShadow={shadow} receiveShadow />
-      {edges && <lineSegments geometry={edgesOf(g)} material={sharedEdgeMaterial()} />}
+      {edges && <lineSegments geometry={edgesOf(g)} material={sharedEdgeMaterial()} raycast={raycastOutline} />}
     </group>
   )
 }

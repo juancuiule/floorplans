@@ -20,7 +20,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
         if (prop in target) return target[prop as string]
         return (..._args: unknown[]) => {
           log.push(String(prop))
-          return undefined
+          return String(prop).endsWith('Gradient') ? { addColorStop() {} } : undefined
         }
       },
       set(target, prop, value) {

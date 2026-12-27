@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import type { Vec3 } from '../model/types'
+import { raycastOutline } from './pick'
 
 interface BoxProps {
   size: Vec3
@@ -30,7 +31,7 @@ export function Box({
   return (
     <group position={position} rotation={rotation} userData={userData}>
       <mesh geometry={geometry} material={material} castShadow={castShadow} receiveShadow={receiveShadow} />
-      {edges && edgeMaterial && <lineSegments geometry={edges} material={edgeMaterial} />}
+      {edges && edgeMaterial && <lineSegments geometry={edges} material={edgeMaterial} raycast={raycastOutline} />}
     </group>
   )
 }
