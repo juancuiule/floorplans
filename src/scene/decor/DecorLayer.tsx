@@ -1,7 +1,7 @@
 import type { CameraControls } from '@react-three/drei'
 import { paintAt } from '../../decor/paint'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, Suspense, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { followLead } from '../../decor/arrange'
 import { editRefs, useEdit } from '../../decor/edit'
@@ -413,7 +413,8 @@ export function DecorLayer() {
   )
 }
 
-function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
+/** Memoized: an edit makes new objects only for the items it changes, so a drag re-renders those and no others. */
+const DecorNode = memo(function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
   const ref = useRef<THREE.Group>(null)
   const host = 'host' in item ? item.host : undefined
   const wallMounted = mountOf(item) === 'wall'
@@ -448,7 +449,7 @@ function DecorNode({ item, selected }: { item: DecorItem; selected: boolean }) {
       )}
     </group>
   )
-}
+})
 
 /** A thin box around an item, drawn in world space over everything. */
 function OutlineBox({

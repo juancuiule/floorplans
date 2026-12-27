@@ -83,6 +83,9 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `panel` | Breaks and fixes a layout file by hand (saving pauses, then resumes) and checks the edit bar clears the panel on a phone. |
 | `shortcuts` | Every documented keyboard shortcut does what the shortcuts popover says. |
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
+| `edit-step` | A change re-renders only the items it touched, and a rider, a pendant's cord and the TV's video still follow. |
+| `edit-picture` | Random edits of every kind leave the picture, the shadow map and the video that the same layout has when it is built from scratch. `EDITS` and `SEED` make it longer. |
+| `drag-path` | Random drags with the mouse end in the same place, move by move, whether or not everything was drawn again on the way: snapping, guides, groups, turned and stacked pieces, undo. `DRAGS` and `SEED` make it longer; `PATH_LOG` writes the positions, to compare two versions. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
 

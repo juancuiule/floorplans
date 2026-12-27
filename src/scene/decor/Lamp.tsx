@@ -60,18 +60,19 @@ function Bulb({ position, item, scale = 1 }: { position: [number, number, number
 
 /** A lamp in local space. Surface lamps stand on the origin; ceiling lamps hang from it; wall lamps face +z. */
 export function Lamp({ item }: { item: LampItem }) {
+  // Pendants: the cord set in the inspector, or one that keeps them clear of heads (or low over a table).
+  // Read out here because it moves meshes, and <Merged> only merges again when it renders.
+  const drop = useDecor((s) => (isPendant(item.type) ? pendantDrop(item, s.items) : 0))
   // Static parts merged per material; lights and the multi-material EXIT cube stay as they are.
   return (
     <Merged>
-      <LampModel item={item} />
+      <LampModel item={item} drop={drop} />
     </Merged>
   )
 }
 
-function LampModel({ item }: { item: LampItem }) {
+function LampModel({ item, drop }: { item: LampItem; drop: number }) {
   const m = useLampMaterials(item)
-  // Pendants: the cord set in the inspector, or one that keeps them clear of heads (or low over a table).
-  const drop = useDecor((s) => (isPendant(item.type) ? pendantDrop(item, s.items) : 0))
 
   switch (item.type) {
     case 'arc':
