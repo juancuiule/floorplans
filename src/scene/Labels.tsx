@@ -1,5 +1,5 @@
 import { Html } from '@react-three/drei'
-import { createPortal, useFrame } from '@react-three/fiber'
+import { createPortal, useFrame, useThree } from '@react-three/fiber'
 import { useState } from 'react'
 import * as THREE from 'three'
 import { project } from '../project'
@@ -22,6 +22,8 @@ export function Labels() {
   // portals into a group of their own, the labels take that group for the
   // scene, so opening a big home does not walk every object once per room.
   const [group] = useState(() => new THREE.Group())
+  // A portal keeps the first value of this, from before the canvas has one.
+  const connected = useThree((s) => s.events.connected)
   return (
     <>
       <primitive object={group} />
@@ -35,6 +37,7 @@ export function Labels() {
             return (
               <Html
                 key={r.id}
+                portal={{ current: connected }}
                 position={[x, 0.02, z]}
                 center
                 zIndexRange={[10, 0]}

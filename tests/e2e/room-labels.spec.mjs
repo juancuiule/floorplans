@@ -7,17 +7,26 @@ import { appUrl } from './space.mjs'
 
 test('opening does not update the whole scene once per room label', async ({ page }) => {
   const errors = watchErrors(page)
-  // three.js announces each scene it creates here. Count the updates of the
-  // whole scene that come before the first frame; drawing makes its own.
+  // three.js announces its renderer and scenes here. Count the updates of the
+  // whole scene, except the one each render makes.
   await page.addInitScript(() => {
     const devtools = (window.__THREE_DEVTOOLS__ = new EventTarget())
+    let rendering = false
     window.__sceneUpdates = 0
-    devtools.addEventListener('observe', ({ detail: scene }) => {
-      if (!scene.isScene) return
-      const update = scene.updateMatrixWorld
-      scene.updateMatrixWorld = function (...args) {
-        if (!window.__frames && this.children.length) window.__sceneUpdates++
-        return update.apply(this, args)
+    devtools.addEventListener('observe', ({ detail }) => {
+      if (detail.isWebGLRenderer) {
+        const render = detail.render
+        detail.render = function (...args) {
+          rendering = true
+          render.apply(this, args)
+          rendering = false
+        }
+      } else if (detail.isScene) {
+        const update = detail.updateMatrixWorld
+        detail.updateMatrixWorld = function (...args) {
+          if (!rendering && this.children.length) window.__sceneUpdates++
+          return update.apply(this, args)
+        }
       }
     })
   })
@@ -27,8 +36,7 @@ test('opening does not update the whole scene once per room label', async ({ pag
   await expect(labels.first()).toBeVisible()
   const count = await labels.count()
   const updates = await page.evaluate(() => window.__sceneUpdates)
-  console.log(`${count} labels, ${updates} scene updates before the first frame`)
   expect(count).toBeGreaterThan(2)
-  expect(updates, 'updates of the whole scene before the first frame').toBeLessThan(count)
+  expect(updates, 'updates of the whole scene besides rendering').toBeLessThan(count)
   expect(errors).toEqual([])
 })
