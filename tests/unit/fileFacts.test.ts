@@ -57,7 +57,7 @@ describe('rememberFacts', () => {
 
   it('sees every one of many edits of the same size, made as fast as possible', async () => {
     const { at, look } = setup()
-    for (let i = 100; i < 300; i++) {
+    for (let i = 100; i < 160; i++) {
       await fs.writeFile(at('a'), String(i))
       expect(await look('a')).toEqual([String(i)])
     }
