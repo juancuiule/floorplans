@@ -28,7 +28,7 @@ export function NightLights() {
   useEffect(() => () => ahead.dispose(), [ahead])
 
   // After everything has moved or hidden itself (priority 0), before the composer draws (1).
-  useFrame(({ gl, scene, camera }) => {
+  useFrame(({ gl, scene, camera, internal }) => {
     const max = gl.capabilities.maxFragmentUniforms
     if (evening) {
       const { spot, point } = nightLightsIn(scene)
@@ -39,7 +39,8 @@ export function NightLights() {
       spares.current!.children.forEach((s, i) => (s.visible = i < count.points - point.length))
     }
     ahead.afterFrame(() => {
-      if (!useDecor.getState().loaded) return null
+      // Without a GPU a frame takes longer than the wait: the next one may be due already.
+      if (internal.frames > 0 || !useDecor.getState().loaded) return null
       const { spot, point } = nightLightsIn(scene)
       const lamps = point.length + (evening ? STEP : 0)
       const lights = shaderLights({ spots: spot.length, points: lamps }, max)
