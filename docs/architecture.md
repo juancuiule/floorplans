@@ -40,7 +40,7 @@ flowchart TD
 | `pages/` | The pages around the 3D app: home, a space's plans, the floor plan editor (`floorplan/`). `main.tsx` picks the page from the URL. | Pages never import the 3D app's modules statically: those read the plan when imported, and only `main.tsx` opens it. |
 | `model/` | The data types of plans, layouts, decor items and finishes, pure functions on them (defaults, normalization, validation), and layout naming shared with the dev server. | No three.js, no React, no browser APIs. Functions that depend on a plan take it as an argument. |
 | `geometry/` | Wall frames and pieces between openings. | Pure. |
-| `project/` | The launch options (`launch.ts`), the open plan (`plan.ts`), values derived from it (`derived.ts`), the active shell (`structure.ts`), paint faces, finish materials, camera sides. | Chosen once at load ([ADR 0002](adr/0002-plans-are-bundled-data.md)). |
+| `project/` | The launch options (`launch.ts`), the open plan (`plan.ts`), values derived from it (`derived.ts`), the active shell (`structure.ts`), the requests made ahead of the app (`early.ts`), paint faces, finish materials, camera sides. | Chosen once at load ([ADR 0002](adr/0002-plans-are-bundled-data.md)). |
 | `sun/` | Where the sun is and what the light looks like. | Pure. |
 | `plan/` | The apartment as obstacles: walk collision, clearances, the measure tool and its store. | Uses decor placement to know furniture footprints. |
 | `decor/` | Everything about editing decor that is not drawing it: the store, placement and snapping, smart guides, arranging, carrying, selection commands, catalogs, the layouts API client. | May use three.js math and raycasting, never React components. |
@@ -100,9 +100,10 @@ sequenceDiagram
 ## Startup
 
 1. `src/project/launch.ts` reads the URL parameters once into checked launch options (`?space`, `?plan`, `?decor`, `?view`, `?sun`, `?cam`…), so a URL can reproduce a view exactly; the screenshot scripts rely on this.
-2. `src/main.tsx` picks the page: home without `?space`, the space's plans without `?plan`, the floor plan editor with `?edit=floorplan`. For the 3D app it fetches the plan, opens it (`project/plan.ts`, checked by `model/validate.ts`: a broken plan shows every problem listed), points the API client at the space and plan, and only then imports `App`. `project/derived.ts` computes cameras, bounds and defaults from the plan.
-3. Stores initialize from the launch options and browser storage.
-4. `App` mounts the scene and the panel and calls `useDecor.load()`, which fetches the layout and checks it against the catalogs (`decor/validateLayout.ts`). Without the API the app starts empty and says saving is unavailable; with an invalid file it keeps what is on screen, pauses saving and says what is wrong.
+2. In the built app, the HTML of a plan in 3D has already asked for the app's code, the plan and the layout at the same time (`project/early.ts`, written into `index.html` by `vite.config.ts`), and `decor/api.ts` takes those answers. The code is only downloaded then, not run. After the first time in a tab the layout is left to step 5, so that a reload cannot read it before the last edit is saved.
+3. `src/main.tsx` picks the page: home without `?space`, the space's plans without `?plan`, the floor plan editor with `?edit=floorplan`. For the 3D app it fetches the plan, opens it (`project/plan.ts`, checked by `model/validate.ts`: a broken plan shows every problem listed), points the API client at the space and plan, and only then imports `App`. `project/derived.ts` computes cameras, bounds and defaults from the plan.
+4. Stores initialize from the launch options and browser storage.
+5. `App` mounts the scene and the panel and calls `useDecor.load()`, which fetches the layout and checks it against the catalogs (`decor/validateLayout.ts`). Without the API the app starts empty and says saving is unavailable; with an invalid file it keeps what is on screen, pauses saving and says what is wrong.
 
 ## Rendering
 
