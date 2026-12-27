@@ -43,10 +43,6 @@ const welcome = (gl: THREE.WebGLRenderer) =>
   gl.extensions.has('KHR_parallel_shader_compile') &&
   !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
 
-/** `mesh` with only this one of its materials and no children. Its other traits (instancing, vertex colors) pick the program too. */
-const wearing = (mesh: THREE.Object3D, material: THREE.Material): THREE.Object3D =>
-  Object.create(mesh, { material: { value: material }, children: { value: [] } })
-
 /** The sides three.js draws a material in, each with a program of its own. */
 const sidesOf = (m: THREE.Material): THREE.Side[] =>
   m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass ? [THREE.BackSide, THREE.FrontSide] : [m.side]
@@ -64,14 +60,39 @@ export function shadersAhead() {
   // The composer draws the scene into a target, and programs for the screen differ (tone mapping, color space).
   const target = new THREE.WebGLRenderTarget(1, 1)
 
+  /** Has the program built for one side of one material of `mesh`, which is as it was when this returns. */
+  function compile(
+    gl: THREE.WebGLRenderer,
+    mesh: THREE.Mesh,
+    material: THREE.Material,
+    side: THREE.Side,
+    camera: THREE.Camera,
+    stage: THREE.Scene,
+  ) {
+    const own = { target: gl.getRenderTarget(), side: material.side, material: mesh.material, children: mesh.children }
+    gl.setRenderTarget(target)
+    mesh.material = material
+    mesh.children = []
+    if (side !== own.side) {
+      material.side = side
+      material.needsUpdate = true
+    }
+    const ready = gl.compileAsync(mesh, camera, stage)
+    material.side = own.side
+    mesh.material = own.material
+    mesh.children = own.children
+    gl.setRenderTarget(own.target)
+    return ready
+  }
+
   /** Builds what is missing, and tells whether it got to the end. */
   async function build({ gl, scene, camera, lights }: Ahead): Promise<boolean> {
     const mine = run
     const key = `${lights.spots} ${lights.points}`
     const done = built.get(key) ?? new WeakMap<THREE.Material, number>()
     built.set(key, done)
-    const meshes: THREE.Object3D[] = []
-    scene.traverse((o) => void (materialsOf(o).length && meshes.push(o)))
+    const meshes: THREE.Mesh[] = []
+    scene.traverse((o) => void (materialsOf(o).length && meshes.push(o as THREE.Mesh)))
     const stage = eveningStage(lights)
     let since = performance.now()
     for (const mesh of meshes) {
@@ -79,18 +100,9 @@ export function shadersAhead() {
         const sides = sidesOf(m)
         // three.js counts up the version of glass with every frame, so once will do for it.
         if (sides.length > 1 ? done.has(m) : done.get(m) === m.version) continue
-        const own = m.side
         for (const side of sides) {
           if (gl.getContext().isContextLost()) return true
-          const before = gl.getRenderTarget()
-          gl.setRenderTarget(target)
-          if (side !== own) {
-            m.side = side
-            m.needsUpdate = true
-          }
-          const ready = gl.compileAsync(wearing(mesh, m), camera, stage)
-          m.side = own
-          gl.setRenderTarget(before)
+          const ready = compile(gl, mesh, m, side, camera, stage)
           await ready
           if (performance.now() - since > SLICE) {
             await turn()
