@@ -24,7 +24,7 @@ import { ServerConfig } from './config.ts'
 export type Library = 'artwork' | 'references'
 
 /** Space and plan ids: lowercase letters, digits and dashes, safe in paths and URLs. */
-const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 /** The API's schema checks path ids before they reach here; this guards ids read from disk instead. */
 const assertId = (id: string, what: string) => {
