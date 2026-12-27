@@ -40,6 +40,7 @@ for (const spec of shots) {
   )
   await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 60000 })
   await page.waitForTimeout(1200) // let textures and decor load
+  await page.waitForFunction(() => !window.__soft, null, { timeout: 60000 }) // the full picture, on a slow device too
   const name = view.startsWith('cam=') ? `cam-${shots.indexOf(spec)}` : view
   const file = join(outDir, `${name}-${mode}-${light}${process.env.TAG ? `-${process.env.TAG}` : ''}.png`)
   await page.screenshot({ path: file })

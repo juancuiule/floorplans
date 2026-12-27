@@ -85,6 +85,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
+| `moving-picture` | A fast device never gets the soft picture; a slow one gets it while things move, then exactly one full picture, the same as before. |
 
 ## Screenshots and dev tools
 
