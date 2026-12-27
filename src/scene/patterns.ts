@@ -25,6 +25,8 @@ const cache = new Map<string, Pattern>()
 
 type Ctx = CanvasRenderingContext2D
 type Size = [number, number]
+/** Whether a box (x, y, w, h in pattern meters) can show in what is being drawn. */
+type Seen = (x: number, y: number, w: number, h: number) => boolean
 
 export function rand(seed: number) {
   let s = seed % 2147483647 || 1
@@ -64,6 +66,10 @@ function wrapped(size: Size, x: number, y: number, w: number, h: number, draw: (
 }
 
 // ---------- the patterns ----------
+//
+// A thumbnail shows a small patch of a pattern, so each shape outside it is
+// skipped (`seen`). Take every random number before skipping, or the shapes
+// that follow change.
 
 /** Real-world size of one repeat. */
 export function patternSize(p: PatternDef): Size {
@@ -95,26 +101,26 @@ function tileCounts(p: Extract<PatternDef, { kind: 'tiles' }>): [number, number]
   return [nx, ny]
 }
 
-function draw(g: Ctx, def: MaterialDef, size: Size) {
+function draw(g: Ctx, def: MaterialDef, size: Size, seen: Seen) {
   const p = def.pattern!
   switch (p.kind) {
     case 'planks':
-      return drawPlanks(g, size, def.color, p.width, p.length, p.grain ?? 0.5)
+      return drawPlanks(g, size, seen, def.color, p.width, p.length, p.grain ?? 0.5)
     case 'tiles':
-      return drawTiles(g, size, def.color, p)
+      return drawTiles(g, size, seen, def.color, p)
     case 'herringbone':
-      return drawHerringbone(g, def.color, p.width, p.length, p.grain ?? 0.5)
+      return drawHerringbone(g, seen, def.color, p.width, p.length, p.grain ?? 0.5)
     case 'hex':
-      return drawHex(g, size, p)
+      return drawHex(g, size, seen, p)
     case 'concrete':
-      return drawConcrete(g, size, def.color)
+      return drawConcrete(g, size, seen, def.color)
     case 'quarter':
-      return drawQuarter(g, size, def.color, p)
+      return drawQuarter(g, size, seen, def.color, p)
   }
 }
 
 /** Oak planks running along x, staggered, with grain. */
-function drawPlanks(g: Ctx, size: Size, base: string, pw: number, pl: number, grain: number) {
+function drawPlanks(g: Ctx, size: Size, seen: Seen, base: string, pw: number, pl: number, grain: number) {
   const r = rand(7)
   const rows = Math.round(size[1] / pw)
   const offsets = [0, 0.5, 0.25, 0.75, 0.4, 0.9, 0.15]
@@ -130,6 +136,7 @@ function drawPlanks(g: Ctx, size: Size, base: string, pw: number, pl: number, gr
       )
       wrapped(size, x, y, pl, pw, (dx) => {
         const x0 = x + dx
+        if (!seen(x0, y, pl, pw + 0.002)) return // the lowest grain line can run past the plank
         g.globalAlpha = 1
         g.fillStyle = tone
         g.fillRect(x0, y, pl, pw)
@@ -157,7 +164,7 @@ function drawPlanks(g: Ctx, size: Size, base: string, pw: number, pl: number, gr
 }
 
 /** Rectangular tiles with grout; optional running bond and tile-by-tile tones. */
-function drawTiles(g: Ctx, size: Size, base: string, p: Extract<PatternDef, { kind: 'tiles' }>) {
+function drawTiles(g: Ctx, size: Size, seen: Seen, base: string, p: Extract<PatternDef, { kind: 'tiles' }>) {
   const r = rand(3)
   const [nx, ny] = tileCounts(p)
   const gw = Math.min(0.004, Math.max(0.002, Math.min(p.width, p.height) * 0.03))
@@ -176,6 +183,7 @@ function drawTiles(g: Ctx, size: Size, base: string, p: Extract<PatternDef, { ki
       const y = j * p.height
       wrapped(size, x, y, p.width, p.height, (dx) => {
         const x0 = x + dx + gw / 2
+        if (!seen(x0, y, p.width, p.height)) return
         const w = p.width - gw
         const h = p.height - gw
         g.globalAlpha = 1
@@ -201,7 +209,7 @@ function drawTiles(g: Ctx, size: Size, base: string, p: Extract<PatternDef, { ki
 }
 
 /** Boards in a 45° herringbone. Plank length is a whole number of widths. */
-function drawHerringbone(g: Ctx, base: string, width: number, length: number, grain: number) {
+function drawHerringbone(g: Ctx, seen: Seen, base: string, width: number, length: number, grain: number) {
   const k = Math.max(1, Math.round(length / width))
   const W = width
   const L = k * W
@@ -214,6 +222,11 @@ function drawHerringbone(g: Ctx, base: string, width: number, length: number, gr
       const u0 = m * L * Math.SQRT2
       const v0 = n * W * Math.SQRT2
       for (const vertical of [false, true]) {
+        // The turned plank's bounding box, with room for its outline and lowest grain line.
+        const cx = u0 + (vertical ? -s : s) * ((L + (vertical ? W : -W)) / 2)
+        const cy = v0 + s * ((L + (vertical ? 3 * W : W)) / 2)
+        const half = (s * (L + W)) / 2 + 0.002
+        if (!seen(cx - half, cy - half, 2 * half, 2 * half)) continue
         const seed = mod(n, nPer) * 7 + mod(m, 2) * 3 + (vertical ? 1 : 0)
         const tone = shade(base, (hash(seed, 11) - 0.5) * 0.08)
         g.save()
@@ -294,23 +307,24 @@ function hexTile(g: Ctx, p: Extract<PatternDef, { kind: 'hex' }>, cx: number, cy
   g.globalAlpha = 1
 }
 
-function drawHex(g: Ctx, size: Size, p: Extract<PatternDef, { kind: 'hex' }>) {
+function drawHex(g: Ctx, size: Size, seen: Seen, p: Extract<PatternDef, { kind: 'hex' }>) {
   g.fillStyle = p.grout
   g.fillRect(0, 0, size[0], size[1])
   for (let row = -1; row <= HEX_ROWS; row++)
     for (let col = -1; col <= HEX_COLS; col++) {
       const c = hexCell(p, col, row)
-      hexTile(g, p, c.cx, c.cy, c.tone, c.seed)
+      if (seen(c.cx - p.size, c.cy - p.size, 2 * p.size, 2 * p.size)) hexTile(g, p, c.cx, c.cy, c.tone, c.seed)
     }
 }
 
 /** Polished concrete: broad soft clouds, then fine aggregate specks. */
-function drawConcrete(g: Ctx, size: Size, base: string) {
+function drawConcrete(g: Ctx, size: Size, seen: Seen, base: string) {
   const r = rand(11)
   g.fillStyle = base
   g.fillRect(0, 0, size[0], size[1])
   const blob = (x: number, y: number, rad: number, color: string, alpha: number) =>
     wrapped(size, x - rad, y - rad, rad * 2, rad * 2, (dx, dy) => {
+      if (!seen(x + dx - rad, y + dy - rad, rad * 2, rad * 2)) return
       g.globalAlpha = alpha
       g.fillStyle = color
       g.beginPath()
@@ -322,16 +336,21 @@ function drawConcrete(g: Ctx, size: Size, base: string) {
   for (let i = 0; i < 90; i++)
     blob(r() * size[0], r() * size[1], 0.01 + r() * 0.04, shade(base, (r() - 0.5) * 0.12), 0.1)
   for (let i = 0; i < 7000; i++) {
-    g.globalAlpha = 0.12 + r() * 0.2
-    g.fillStyle = shade(base, r() < 0.6 ? -0.1 - r() * 0.12 : 0.06)
+    const alpha = 0.12 + r() * 0.2
+    const tone = r() < 0.6 ? -0.1 - r() * 0.12 : 0.06
     const d = 0.0008 + r() * 0.0018
-    g.fillRect(r() * size[0], r() * size[1], d, d)
+    const x = r() * size[0]
+    const y = r() * size[1]
+    if (!seen(x, y, d, d)) continue
+    g.globalAlpha = alpha
+    g.fillStyle = shade(base, tone)
+    g.fillRect(x, y, d, d)
   }
   g.globalAlpha = 1
 }
 
 /** Cement tiles, each with a quarter circle in one corner; 2×2 blocks alternate circles and their negatives. */
-function drawQuarter(g: Ctx, size: Size, ground: string, p: Extract<PatternDef, { kind: 'quarter' }>) {
+function drawQuarter(g: Ctx, size: Size, seen: Seen, ground: string, p: Extract<PatternDef, { kind: 'quarter' }>) {
   const s = p.size
   const gw = 0.002
   g.fillStyle = p.grout
@@ -343,6 +362,7 @@ function drawQuarter(g: Ctx, size: Size, ground: string, p: Extract<PatternDef, 
       const cyl = toCenter ? 1 - (j & 1) : j & 1
       const x0 = i * s
       const y0 = j * s
+      if (!seen(x0, y0, s, s)) continue
       const cx = x0 + cxl * s
       const cy = y0 + cyl * s
       const seed = j * 4 + i
@@ -412,7 +432,7 @@ export function patternFor(def: MaterialDef): Pattern | null {
   const canvas = canvasOf(pow2(size[0] * PX_PER_M), pow2(size[1] * PX_PER_M))
   const g = canvas.getContext('2d')!
   g.scale(canvas.width / size[0], canvas.height / size[1])
-  draw(g, def, size)
+  draw(g, def, size, () => true)
   const p = finish(canvas, size)
   cache.set(key, p)
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
@@ -433,8 +453,8 @@ const thumbs = new Map<string, string>()
 
 /**
  * A small square picture of a finish (a data URL) for the finishes panel,
- * drawn at low resolution so it costs next to nothing. `meters` is the side
- * of the patch it shows.
+ * drawn at low resolution and only where it shows. `meters` is the side of
+ * the patch it shows.
  */
 export function patternThumb(def: MaterialDef, px = 112, meters = 0.8): string {
   const key = `${keyOf(def)}|${px}|${meters}`
@@ -450,15 +470,22 @@ export function patternThumb(def: MaterialDef, px = 112, meters = 0.8): string {
       const size = patternSize(def.pattern)
       g.scale(px / meters, px / meters)
       // Offset into the repeat so the patch does not start on a seam.
-      g.translate(-size[0] * 0.13, -size[1] * 0.21)
+      const [px0, py0] = [size[0] * 0.13, size[1] * 0.21]
+      g.translate(-px0, -py0)
       g.beginPath()
-      g.rect(size[0] * 0.13, size[1] * 0.21, meters, meters)
+      g.rect(px0, py0, meters, meters)
       g.clip()
+      // Two pixels of margin: antialiasing lets a shape just outside tint the edge.
+      const soft = (2 * meters) / px
       for (const dx of [0, size[0]])
         for (const dy of [0, size[1]]) {
+          const x0 = px0 - dx - soft
+          const y0 = py0 - dy - soft
+          const side = meters + 2 * soft
+          const seen: Seen = (x, y, w, h) => x < x0 + side && x + w > x0 && y < y0 + side && y + h > y0
           g.save()
           g.translate(dx, dy)
-          draw(g, def, size)
+          draw(g, def, size, seen)
           g.restore()
         }
     }
