@@ -25,7 +25,7 @@ export function NightLights() {
   const evening = useView((s) => s.lighting === 'evening')
   const spares = useRef<THREE.Group>(null)
   const ahead = useMemo(() => shadersAhead(), [])
-  useEffect(() => () => ahead.dispose(), [ahead])
+  useEffect(() => ahead.start(), [ahead])
 
   // After everything has moved or hidden itself (priority 0), before the composer draws (1).
   useFrame(({ gl, scene, camera, internal }) => {
