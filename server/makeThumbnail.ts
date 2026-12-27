@@ -26,10 +26,13 @@ const MAX_SCENE_LONG_SIDE = 4096
 const WORTH_KEEPING = 0.75
 /** How much of the picture may be color under transparent pixels, before its copies look different on a wall. */
 const MAX_LOST = 0.01
-/** Up to 200 MB of memory to decode (an interlaced PNG); a 50-megapixel phone photo is under it. */
+// The limits keep this process under 250 MB. Images over them show in full, as they are.
+/** Decoded a strip at a time; a 50-megapixel phone photo is under it. */
 const MAX_PIXELS = 64_000_000
-/** AVIF takes far more memory: 300 MB at this limit. */
-const MAX_AVIF_PIXELS = 16_000_000
+/** Decoded whole: GIF, interlaced PNG, progressive JPEG. */
+const MAX_WHOLE_PIXELS = 24_000_000
+/** AVIF takes far more memory. */
+const MAX_AVIF_PIXELS = 8_000_000
 /** The formats the library takes. Everything else sharp could open (SVG, PDF…) stays blocked. PngBuffer reads the decoded pixels back. */
 const LOADERS = ['JpegFile', 'PngFile', 'WebpFile', 'NsgifFile', 'HeifFile', 'PngBuffer'].map(
   (f) => `VipsForeignLoad${f}`,
@@ -79,9 +82,10 @@ async function makeCopies(from: string, thumbnailTo: string, sceneTo: string) {
   sharp.unblock({ operation: LOADERS })
   // 'error' refuses files cut short (one still being copied in), which would come out half gray.
   const image = sharp(from, { limitInputPixels: MAX_PIXELS, failOn: 'error' })
-  const { format, space, hasAlpha, autoOrient } = await image.metadata()
+  const { format, space, hasAlpha, isProgressive, autoOrient } = await image.metadata()
   const { width, height } = autoOrient
-  if (format === 'heif' && width * height > MAX_AVIF_PIXELS) throw new Error(`AVIF too large: ${width}×${height}`)
+  const limit = format === 'heif' ? MAX_AVIF_PIXELS : isProgressive || format === 'gif' ? MAX_WHOLE_PIXELS : MAX_PIXELS
+  if (width * height > limit) throw new Error(`Too large for its format: ${width}×${height}`)
   const [short, long] = [Math.min(width, height), Math.max(width, height)]
 
   // The image is decoded once, to the scene copy's size; both are made of that. An RGB

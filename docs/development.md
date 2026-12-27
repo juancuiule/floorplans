@@ -29,7 +29,7 @@ pnpm build && pnpm start                   # production: the built app and the A
 pnpm space:import examples/monoambiente    # a workspace folder as a new space; prints its link
 ```
 
-Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
+Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`). `THUMBNAILS=false` stops making thumbnails and scene copies: images without them are served in full.
 
 ## API
 

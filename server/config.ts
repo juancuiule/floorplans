@@ -20,6 +20,8 @@ export class ServerConfig extends Context.Service<
     distDir: string
     /** How long nobody must have opened an artwork library before missing thumbnails are made, in milliseconds. */
     thumbnailsAfter: number
+    /** Whether missing thumbnails and scene copies are made at all (THUMBNAILS=false: no). Those there are still served. */
+    thumbnails: boolean
   }
 >()('server/ServerConfig') {
   static readonly layer = Layer.effect(
@@ -35,6 +37,7 @@ export class ServerConfig extends Context.Service<
         templatesDir: path.resolve('examples'),
         distDir: path.resolve('dist'),
         thumbnailsAfter: yield* Config.Int('THUMBNAILS_AFTER').pipe(Config.withDefault(THUMBNAILS_AFTER)),
+        thumbnails: yield* Config.Boolean('THUMBNAILS').pipe(Config.withDefault(true)),
       })
     }),
   )
@@ -45,6 +48,7 @@ export class ServerConfig extends Context.Service<
     templatesDir: string
     distDir?: string
     thumbnailsAfter?: number
+    thumbnails?: boolean
   }) =>
     Layer.succeed(
       ServerConfig,
@@ -55,6 +59,7 @@ export class ServerConfig extends Context.Service<
         templatesDir: path.resolve(values.templatesDir),
         distDir: path.resolve(values.distDir ?? 'dist'),
         thumbnailsAfter: values.thumbnailsAfter ?? THUMBNAILS_AFTER,
+        thumbnails: values.thumbnails ?? true,
       }),
     )
 }

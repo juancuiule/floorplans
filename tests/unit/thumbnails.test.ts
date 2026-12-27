@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, promises as fs, rmSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import sharp, { type Sharp } from 'sharp'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../../server/node'
 
 // Thumbnails and scene copies of the artwork library, over the API on a temporary data folder.
@@ -54,7 +54,7 @@ const sizeOf = async (img: Listed, copy = open) => {
   return [img.name, format, width, height]
 }
 
-const serve = async (config: { thumbnailsAfter: number }) => {
+const serve = async (config: { thumbnailsAfter: number; thumbnails?: boolean }) => {
   const api = await createApi({ dataDir: root, templatesDir: path.resolve('examples'), ...config })
   const s = http.createServer((req, res) => api(req, res, () => res.end()))
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
@@ -174,10 +174,12 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     await artwork('2 cut.png', cut.subarray(0, cut.length / 2))
     await artwork('3 drawing.png', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')
     await artwork('4 huge.png', await picture(9000, 9000).png().toBuffer())
-    await artwork('5 huge.avif', await picture(4100, 4100).avif({ effort: 0 }).toBuffer())
-    await artwork('6 good.png', cut)
+    await artwork('5 huge.avif', await picture(2900, 2900).avif({ effort: 0 }).toBuffer())
+    await artwork('6 huge.gif', await picture(5000, 5000).gif({ effort: 1 }).toBuffer())
+    await artwork('7 huge.png', await picture(5000, 5000).png({ progressive: true }).toBuffer())
+    await artwork('8 good.png', cut)
     const images = await listWhen((l) => !!l.at(-1)?.thumbnail)
-    expect(images.filter((i) => i.thumbnail).map((i) => i.name)).toEqual(['6 good.png'])
+    expect(images.filter((i) => i.thumbnail).map((i) => i.name)).toEqual(['8 good.png'])
     expect(await cached()).toHaveLength(BOTH)
   })
 
@@ -210,6 +212,32 @@ const halves = (size: number, right: number[], share = 0.5) => {
     .png({ compressionLevel: 0 })
     .toBuffer()
 }
+
+describe('making them', { timeout: 30_000 }, () => {
+  it('waits while the server is short of memory', async () => {
+    const free = vi.spyOn(os, 'freemem').mockReturnValue(100 * 1024 * 1024)
+    await artwork('a.png', await picture(300, 300).png().toBuffer())
+    const tight = await serve({ thumbnailsAfter: 0 })
+    await fetch(`${urlOf(tight)}/api/spaces/${space}/artwork`)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(free).toHaveBeenCalled()
+    expect(await cached()).toEqual([])
+    free.mockRestore()
+    await new Promise((r) => tight.close(r))
+  })
+
+  it('can be turned off: the list has the images, and the copies already made', async () => {
+    await artwork('a.png', await picture(300, 300).png().toBuffer())
+    await listWhen(allReady)
+    await artwork('b.png', await picture(300, 300).png().toBuffer())
+    const off = await serve({ thumbnailsAfter: 0, thumbnails: false })
+    const read = async () => (await (await fetch(`${urlOf(off)}/api/spaces/${space}/artwork`)).json()) as Listed[]
+    await read()
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((await read()).map((i) => !!i.scene)).toEqual([true, false])
+    await new Promise((r) => off.close(r))
+  })
+})
 
 describe('scene copies', { timeout: 30_000 }, () => {
   it('have the size and proportions of the image, up to what a print can show', async () => {

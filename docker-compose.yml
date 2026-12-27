@@ -17,6 +17,8 @@ services:
       PORT: '8080'
       FLOORPLAN_DATA: /app/data
       NODE_ENV: production
+      # Set THUMBNAILS=false in .env to stop making thumbnails and scene copies.
+      THUMBNAILS: ${THUMBNAILS:-true}
     networks:
       # Not internal: /api/image proxies remote pictures, so the app needs
       # egress. Not published to the host — only cloudflared reaches it.

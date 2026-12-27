@@ -28,6 +28,9 @@ const COPY = { thumbnail: '.webp', panelOnly: '-panel.webp', scene: '-scene.webp
 const ENDING = /(-panel|-scene)?\.webp(\.part)?$/
 /** The exit code of server/makeThumbnail.ts when sharp cannot be loaded. */
 const NO_SHARP = 3
+/** Free memory it takes to start one, in bytes: well over the most one uses. Short of it, they wait. */
+const MIN_FREE = 400 * 1024 * 1024
+const LOW_MEMORY_PAUSE = 30_000
 /** How long one may take, on a slow machine with other things to do. */
 const TIMEOUT_MS = 120_000
 
@@ -67,11 +70,11 @@ export class Thumbnails extends Context.Service<
       const files = yield* FileSystem.FileSystem
       const fs = fatalFileSystem(files)
       const spaces = yield* Spaces
-      const { thumbnailsAfter } = yield* ServerConfig
+      const { thumbnailsAfter, thumbnails } = yield* ServerConfig
       const queue = yield* Queue.unbounded<{ image: string; copies: string }>()
       /** Copies waiting, being made, or that cannot be made of the image as it is (until the server restarts). */
       const known = new Set<string>()
-      let available = true
+      let available = thumbnails
       /** When a library was last opened or uploaded to. */
       let busyAt = 0
 
@@ -81,6 +84,7 @@ export class Thumbnails extends Context.Service<
         const { image, copies } = yield* Queue.take(queue)
         for (let wait; (wait = busyAt + thumbnailsAfter - Date.now()) > 0;) yield* Effect.sleep(wait)
         if (!available) return
+        while (os.freemem() < MIN_FREE) yield* Effect.sleep(LOW_MEMORY_PAUSE)
         // Not recursive: a space deleted meanwhile must not come back as an empty folder.
         yield* files.makeDirectory(path.dirname(copies)).pipe(Effect.ignore)
         // Renamed into place, so half a copy never has its final name.
