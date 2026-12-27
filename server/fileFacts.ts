@@ -1,4 +1,4 @@
-import { promises as fs, type Stats } from 'node:fs'
+import { type BigIntStats, promises as fs } from 'node:fs'
 import { Effect } from 'effect'
 
 // The listings (a plan's layouts, a space's plans) show a few facts from inside
@@ -45,9 +45,12 @@ const missing = (e: NodeJS.ErrnoException) => {
 /** A folder's file names; none when there is no folder. */
 export const namesIn = async (dir: string) => (await fs.readdir(dir).catch(missing)) ?? []
 
+/** Times to the nanosecond, and milliseconds cut off like Effect's FileSystem does, not rounded. */
+const statOf = (file: string) => fs.stat(file, { bigint: true })
+
 /** When a file last changed, in ms; 0 when that cannot be told. */
 export const changedAt = (file: string) =>
-  fs.stat(file).then(
+  statOf(file).then(
     (s) => s.mtime.getTime(),
     () => 0,
   )
@@ -67,12 +70,12 @@ export interface FileFacts<T> {
  * is read, so an edit in between is noticed the next time.
  */
 export function rememberFacts<T>(read: (file: string) => Effect.Effect<T>) {
-  const known = new Map<string, { stats: Stats; facts: T }>()
+  const known = new Map<string, { stats: BigIntStats; facts: T }>()
 
-  const unchanged = (a: Stats, b: Stats) =>
-    a.ctimeMs === b.ctimeMs && a.mtimeMs === b.mtimeMs && a.size === b.size && a.ino === b.ino
+  const unchanged = (a: BigIntStats, b: BigIntStats) =>
+    a.ctimeNs === b.ctimeNs && a.mtimeNs === b.mtimeNs && a.size === b.size && a.ino === b.ino
 
-  const keep = (file: string, stats: Stats, facts: T) => {
+  const keep = (file: string, stats: BigIntStats, facts: T) => {
     known.delete(file)
     if (JSON.stringify(facts).length > MAX_FACTS_LENGTH) return
     if (known.size >= MAX_FILES) known.delete(known.keys().next().value!)
@@ -81,7 +84,7 @@ export function rememberFacts<T>(read: (file: string) => Effect.Effect<T>) {
 
   return Effect.fnUntraced(function* (files: readonly string[]) {
     const now = Date.now()
-    const stats = yield* Effect.promise(() => mapFew(files, (file) => fs.stat(file).catch(missing)))
+    const stats = yield* Effect.promise(() => mapFew(files, (file) => statOf(file).catch(missing)))
     return yield* Effect.forEach(
       files,
       (file, i): Effect.Effect<FileFacts<T> | null> => {
@@ -91,7 +94,7 @@ export function rememberFacts<T>(read: (file: string) => Effect.Effect<T>) {
         const before = known.get(file)
         if (before && unchanged(before.stats, s)) return Effect.succeed({ facts: before.facts, changed })
         return Effect.map(read(file), (facts) => {
-          if (now - s.ctimeMs > SETTLED_MS) keep(file, s, facts)
+          if (now - Number(s.ctimeMs) > SETTLED_MS) keep(file, s, facts)
           return { facts, changed }
         })
       },

@@ -165,6 +165,9 @@ describe('listing layouts and plans', () => {
     expect(await listLayouts()).toEqual(first)
     expect(reads).toEqual([])
     const file = path.join(spaces.layoutsDir('s1', 'one'), 'decor.layout-7.json')
+    await fs.utimes(file, 1_700_000_000, 1_700_000_000.0009)
+    expect((await listLayouts()).find((l) => l.slug === 'layout-7')?.updated).toBe('2023-11-14T22:13:20.000Z')
+    reads.length = 0
     await fs.writeFile(file, JSON.stringify({ name: 'By hand', items: [1, 2] }))
     expect((await listLayouts()).find((l) => l.slug === 'layout-7')).toMatchObject({ name: 'By hand', items: 2 })
     expect(reads).toEqual(['decor.layout-7.json'])

@@ -46,7 +46,7 @@ flowchart TD
 | `decor/` | Everything about editing decor that is not drawing it: the store, placement and snapping, smart guides, arranging, carrying, selection commands, catalogs, the layouts API client. | May use three.js math and raycasting, never React components. |
 | `scene/` | Drawing: walls, floors, fixtures, lights, shadows, every decor model, pointer handling in the scene. | |
 | `ui/` | Everything in the DOM around the canvas. | |
-| `server/` | The API (`api.ts`) over the spaces on disk (`storage.ts`), the dev server plugin (`devServer.ts`) and the production server (`main.ts`). | Runs in Node; imports only `model/` from `src/` ([ADR 0010](adr/0010-spaces.md)). |
+| `server/` | The API (`api.ts`) over the spaces on disk (`storage.ts`), what the listings remember of each file until it changes (`fileFacts.ts`), the dev server plugin (`devServer.ts`) and the production server (`main.ts`). | Runs in Node; imports only `model/` from `src/` ([ADR 0010](adr/0010-spaces.md)). |
 
 ## State
 
