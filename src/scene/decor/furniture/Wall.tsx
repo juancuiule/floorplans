@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { FurnitureItem } from '../../../model/decor'
 import { MATS, potMaterial } from '../plantMaterials'
 import { buildPlant, seeded } from '../plantGeometry'
+import { LampLight } from '../../NightLight'
 import { B, Rod } from './common'
 import { mat } from './furnitureMaterials'
 import { Mug } from './Decor'
@@ -167,14 +168,7 @@ export function UpperCabinets({ item }: { item: FurnitureItem }) {
           <mesh position={[0, -0.004, d - 0.04]} material={ledMat}>
             <boxGeometry args={[w - 0.06, 0.006, 0.012]} />
           </mesh>
-          <pointLight
-            visible={false}
-            position={[0, -0.12, d - 0.05]}
-            intensity={1.2}
-            distance={2.2}
-            decay={2}
-            color="#ffe2b8"
-          />
+          <LampLight position={[0, -0.12, d - 0.05]} intensity={1.2} distance={2.2} decay={2} color="#ffe2b8" />
         </group>
       )}
     </group>

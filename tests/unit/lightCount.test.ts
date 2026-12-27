@@ -38,17 +38,17 @@ describe('quickToBuild', () => {
 })
 
 describe('nightLightsIn', () => {
-  it('finds unlit lights, but not those inside something hidden or left out', () => {
+  it('finds lights and the groups that stand in for them by day, but not inside something hidden', () => {
     const scene = new THREE.Scene()
-    const [shown, draft, spares] = [new THREE.Group(), new THREE.Group(), new THREE.Group()]
-    scene.add(shown, draft, spares)
-    const lamp = new THREE.PointLight()
-    const downlight = new THREE.SpotLight()
-    lamp.visible = downlight.visible = false
+    const [shown, draft] = [new THREE.Group(), new THREE.Group()]
+    scene.add(shown, draft, new THREE.PointLight())
+    const mark = <T extends THREE.Object3D>(o: T, nightLight: string) => Object.assign(o, { userData: { nightLight } })
+    const lamp = mark(new THREE.PointLight(), 'point')
+    lamp.visible = false
+    const downlight = mark(new THREE.Group(), 'spot')
     shown.add(lamp, downlight)
-    draft.add(new THREE.PointLight())
+    draft.add(mark(new THREE.PointLight(), 'point'))
     draft.visible = false
-    spares.add(new THREE.PointLight())
-    expect(nightLightsIn(scene, spares)).toEqual({ spots: [downlight], points: [lamp] })
+    expect(nightLightsIn(scene)).toEqual({ spot: [downlight], point: [lamp] })
   })
 })

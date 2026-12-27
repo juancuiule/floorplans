@@ -225,7 +225,14 @@ function Lights() {
       {downlights &&
         project.objects
           .filter((o) => o.type === 'downlight')
-          .map((o) => <Downlight key={o.id} at={ceilingFitting(o.position, structure)} />)}
+          .map((o) =>
+            evening ? (
+              <Downlight key={o.id} at={ceilingFitting(o.position, structure)} />
+            ) : (
+              // Keeps its place by day, to be counted (see LampLight).
+              <group key={o.id} userData={{ nightLight: 'spot' }} />
+            ),
+          )}
       <SunOccluders />
     </>
   )
@@ -243,6 +250,7 @@ function Downlight({ at }: { at: Vec3 }) {
   return (
     <spotLight
       visible={false}
+      userData={{ nightLight: 'spot' }}
       position={[at[0], at[1] - 0.02, at[2]]}
       target={target}
       angle={0.85}

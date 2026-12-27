@@ -41,21 +41,18 @@ export function shaderLights({ spots, points }: LightCount, maxVectors: number):
   return { spots: Math.floor(spots * share), points: Math.floor((rounded * share) / STEP) * STEP }
 }
 
-export interface NightLights {
-  spots: THREE.SpotLight[]
-  points: THREE.PointLight[]
-}
+/** Marks, in `userData.nightLight`, a light of the evening, or by day the empty group that keeps its place. */
+export type NightLightKind = 'spot' | 'point'
 
 /**
- * The spot and point lights under `root`, whether lit or not, except those
- * inside something hidden (a draft off the plan, a lamp on a cut-away wall).
+ * What is marked as a light of the evening under `root`, except inside
+ * something hidden (a draft off the plan, a lamp on a cut-away wall).
  */
-export function nightLightsIn(root: THREE.Object3D, except: THREE.Object3D | null = null): NightLights {
-  const found: NightLights = { spots: [], points: [] }
+export function nightLightsIn(root: THREE.Object3D): Record<NightLightKind, THREE.Object3D[]> {
+  const found: Record<NightLightKind, THREE.Object3D[]> = { spot: [], point: [] }
   const visit = (o: THREE.Object3D) => {
-    if (o === except) return
-    if ((o as THREE.SpotLight).isSpotLight) found.spots.push(o as THREE.SpotLight)
-    else if ((o as THREE.PointLight).isPointLight) found.points.push(o as THREE.PointLight)
+    const kind = o.userData.nightLight as NightLightKind | undefined
+    if (kind) found[kind].push(o)
     else if (o.visible) for (const child of o.children) visit(child)
   }
   visit(root)

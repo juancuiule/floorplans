@@ -6,6 +6,7 @@ import { useDecor } from '../../decor/store'
 import type { LampItem } from '../../model/decor'
 import { useView } from '../../store'
 import { Merged } from '../Merged'
+import { LampLight } from '../NightLight'
 
 const metal = new THREE.MeshStandardMaterial({ color: '#b9bbbd', roughness: 0.3, metalness: 0.8 })
 const wood = new THREE.MeshStandardMaterial({ color: '#b08557', roughness: 0.7 })
@@ -54,16 +55,7 @@ const EVENING_FACTOR = 0.55
 function Bulb({ position, item, scale = 1 }: { position: [number, number, number]; item: LampItem; scale?: number }) {
   if (!item.on) return null
   const power = LAMPS[item.type].power * item.brightness * scale * EVENING_FACTOR
-  return (
-    <pointLight
-      visible={false}
-      position={position}
-      intensity={power}
-      distance={7}
-      decay={2}
-      color={warmthColor(item.warmth)}
-    />
-  )
+  return <LampLight position={position} intensity={power} distance={7} decay={2} color={warmthColor(item.warmth)} />
 }
 
 /** A lamp in local space. Surface lamps stand on the origin; ceiling lamps hang from it; wall lamps face +z. */
@@ -347,8 +339,7 @@ function ExitCeiling({ item }: { item: LampItem }) {
         <boxGeometry args={[W + 0.02, 0.016, D + 0.02]} />
       </mesh>
       {item.on && (
-        <pointLight
-          visible={false}
+        <LampLight
           position={[0, y - H / 2 - 0.14, 0]}
           intensity={LAMPS.exitCeiling.power * item.brightness}
           distance={3.5}
@@ -405,8 +396,7 @@ function ExitCube({ item }: { item: LampItem }) {
         <cylinderGeometry args={[0.002, 0.002, 0.14, 4]} />
       </mesh>
       {item.on && (
-        <pointLight
-          visible={false}
+        <LampLight
           position={[0, 0, 0.3]}
           intensity={LAMPS.exit.power * item.brightness}
           distance={3}
