@@ -9,7 +9,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * edge material), baked in this group's local space. The originals stay in
  * the tree (React owns them) but are hidden and ignored by raycasting, so
  * pointer events land on the merged meshes, which keep the parent chain
- * (decorId, host) the handlers look for.
+ * (decorId, host) the handlers look for. Frames do not place the originals
+ * either: call `updateWorldMatrix` before reading the `matrixWorld` of one
+ * (`Box3.setFromObject` does).
  *
  * Rules for children:
  * - Anything that moves on its own (useFrame) must be marked
@@ -35,6 +37,7 @@ export function Merged({ children, ...props }: ThreeElements['group']) {
 }
 
 const noRaycast = () => {}
+const noUpdate = () => {}
 
 interface Bucket {
   kind: 'mesh' | 'lines'
@@ -124,6 +127,8 @@ function mergeStatic(root: THREE.Object3D): () => void {
     for (const { object } of b.parts) {
       object.visible = false
       object.raycast = noRaycast
+      // Most of the scene is hidden originals: three.js would still place each one on every frame.
+      if (!object.children.length) object.updateMatrixWorld = noUpdate
       hidden.push(object)
     }
   }
@@ -136,6 +141,9 @@ function mergeStatic(root: THREE.Object3D): () => void {
     for (const o of hidden) {
       o.visible = true
       delete (o as Partial<THREE.Mesh>).raycast
+      delete (o as Partial<THREE.Mesh>).updateMatrixWorld
+      // Back where the last frame would have placed it, for whatever looks before the next one.
+      o.updateWorldMatrix(false, false)
     }
   }
 }

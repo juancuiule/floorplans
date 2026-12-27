@@ -12,6 +12,7 @@ import { ceilingFitting, setStructure, useStructure } from '../project/structure
 import { useView } from '../store'
 import { CameraRig } from './CameraRig'
 import { setFinishes } from './materials'
+import { drawSeeThroughOnly } from './seeThrough'
 import { requestShadowUpdate, shadowOnly, takeShadowUpdate } from './shadows'
 import { SunOccluders } from './SunOccluders'
 import { daylight } from '../sun/daylight'
@@ -303,7 +304,7 @@ function Effects() {
   const dpr = useThree((s) => s.viewport.dpr)
   return (
     <EffectComposer multisampling={dpr > 1.2 ? 0 : 4}>
-      <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
+      <N8AO ref={drawSeeThroughOnly} aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
       <SMAA />
       <ToneMapping mode={ToneMappingMode.NEUTRAL} />
     </EffectComposer>

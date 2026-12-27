@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 // tests/unit/setup.ts opens the plan the tests are written for (examples/monoambiente).
 export default defineConfig({
   test: {
-    include: ['tests/unit/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.{ts,tsx}'],
     // Most modules touch window/document at import time (store, patterns).
     // Node-only suites opt out with `// @vitest-environment node`.
     environment: 'jsdom',
