@@ -18,14 +18,26 @@ const lamp = (id, x) => ({
 })
 
 test('the evening and a new lamp build no shaders of their own', async ({ page }) => {
-  // Shader sources with lights in them, counted as their programs are linked.
+  // Programs with lights in them: all that are linked, and those linked while a frame is drawn, which it waits for.
   await page.addInitScript(() => {
-    window.__litPrograms = 0
+    window.__litPrograms = window.__litInFrame = 0
+    let inFrame = false
+    const raf = window.requestAnimationFrame
+    window.requestAnimationFrame = (draw) =>
+      raf.call(window, (t) => {
+        inFrame = true
+        try {
+          draw(t)
+        } finally {
+          inFrame = false
+        }
+      })
     const gl = WebGL2RenderingContext.prototype
     const link = gl.linkProgram
     gl.linkProgram = function (program) {
       const lit = this.getAttachedShaders(program).some((s) => this.getShaderSource(s).includes('#define STANDARD'))
       if (lit) window.__litPrograms++
+      if (lit && inFrame) window.__litInFrame++
       return link.call(this, program)
     }
   })
@@ -34,6 +46,7 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
   await page.goto(`${appUrl(BASE_URL)}&view=iso-balcony&decor=${DECOR}&dims=0&light=day`)
 
   const built = () => page.evaluate(() => window.__litPrograms)
+  const waitedFor = () => page.evaluate(() => window.__litInFrame)
   const frames = () => page.evaluate(() => window.__frames)
   /** Waits until nothing is drawn and nothing is being built. */
   const settled = async () => {
@@ -43,14 +56,15 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
       before = await built()
       await page.waitForTimeout(1500)
     } while ((await built()) !== before)
-    return before
   }
   await page.waitForFunction(() => window.__decor?.getState().loaded && window.__frames > 0, null, { timeout: 60000 })
-  let before = await settled()
+  await settled()
+  let before = await waitedFor()
+  expect(before, 'the first frames build theirs').toBeGreaterThan(0)
 
   await page.locator('canvas').press('l')
   await page.waitForTimeout(300)
-  expect((await built()) - before, 'lit programs built by switching to the evening').toBe(0)
+  expect((await waitedFor()) - before, 'lit programs built by switching to the evening').toBe(0)
   const lit = () =>
     page.evaluate(() => {
       let n = 0
@@ -59,7 +73,8 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
     })
   expect(await lit(), 'lamps lit').toBe(2)
 
-  before = await settled()
+  await settled()
+  before = await waitedFor()
   const add = (item) =>
     page.evaluate((item) => {
       window.__decor.getState().startPlacing(item)
@@ -68,7 +83,7 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
   await add(lamp('lamp-3', 5.2))
   await page.waitForTimeout(300)
   expect(await lit(), 'lamps lit with one more').toBe(3)
-  expect((await built()) - before, 'lit programs built by adding a lamp').toBe(0)
+  expect((await waitedFor()) - before, 'lit programs built by adding a lamp').toBe(0)
 
   // Building ahead draws nothing.
   await idle(page)
