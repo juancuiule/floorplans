@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import {
   isHiddenSlug,
   LAYOUT_SLUG,
@@ -9,6 +9,7 @@ import {
   slugOfFileName,
 } from '../src/model/layoutNames.ts'
 import { BadRequest, NotFound } from './api.ts'
+import { rememberFacts } from './fileFacts.ts'
 import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 
 // One plan's layouts on disk, in its folder (server/storage.ts): decor.json is the
@@ -17,6 +18,9 @@ import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 
 /** The empty layout a missing file reads as. */
 const EMPTY = JSON.stringify({ version: 1, items: [] })
+
+/** Names in the order people expect: "Option 2" before "Option 10". Made once: it is slow to make. */
+const byName = new Intl.Collator(undefined, { numeric: true })
 
 const assertSlug = Effect.fnUntraced(function* (slug: string) {
   if (!LAYOUT_SLUG.test(slug)) return yield* new BadRequest({ message: 'Bad layout name' })
@@ -89,6 +93,14 @@ export class Layouts extends Context.Service<
           orMissing(Effect.succeed({} as Record<string, unknown>)),
         )
 
+      /** What the layouts menu shows of a layout file. */
+      const menuFacts = rememberFacts((f) =>
+        Effect.map(readJsonOrEmpty(f), (data) => ({
+          name: typeof data.name === 'string' ? data.name : '',
+          items: Array.isArray(data.items) ? data.items.length : 0,
+        })),
+      )
+
       const write = (f: string, data: unknown) => fs.writeFileString(f, JSON.stringify(data, null, 2) + '\n')
 
       /** A slug that is free: the wanted one, or wanted-2, wanted-3… */
@@ -122,31 +134,27 @@ export class Layouts extends Context.Service<
           yield* spaces.requirePlan(space, plan)
           const dir = spaces.layoutsDir(space, plan)
           yield* fs.makeDirectory(dir, { recursive: true })
-          const out: LayoutInfo[] = []
-          for (const f of yield* fs.readDirectory(dir)) {
+          const found = (yield* fs.readDirectory(dir)).flatMap((f) => {
             const slug = slugOfFileName(f)
-            if (slug === undefined) continue
-            if (slug && !all && isHiddenSlug(slug)) continue
-            const path = p.join(dir, f)
-            const [data, stat] = yield* Effect.all([readJsonOrEmpty(path), fs.stat(path)])
+            return slug === undefined || (slug && !all && isHiddenSlug(slug)) ? [] : [{ slug, path: p.join(dir, f) }]
+          })
+          const facts = yield* menuFacts(found.map((l) => l.path))
+          const out: LayoutInfo[] = []
+          for (const [i, { slug }] of found.entries()) {
+            const file = facts[i]
+            // Deleted since the folder was read.
+            if (!file) continue
             out.push({
               slug,
-              name: typeof data.name === 'string' && data.name ? data.name : slug === null ? MAIN_NAME : slug,
-              items: Array.isArray(data.items) ? data.items.length : 0,
-              updated: new Date(
-                Option.getOrElse(
-                  Option.map(stat.mtime, (d) => d.getTime()),
-                  () => 0,
-                ),
-              ).toISOString(),
+              name: file.facts.name || (slug === null ? MAIN_NAME : slug),
+              items: file.facts.items,
+              updated: new Date(file.changed).toISOString(),
               plan,
             })
           }
           if (!out.some((l) => l.slug === null))
             out.push({ slug: null, name: MAIN_NAME, items: 0, updated: new Date(0).toISOString(), plan })
-          return out.sort((a, b) =>
-            a.slug === null ? -1 : b.slug === null ? 1 : a.name.localeCompare(b.name, undefined, { numeric: true }),
-          )
+          return out.sort((a, b) => (a.slug === null ? -1 : b.slug === null ? 1 : byName.compare(a.name, b.name)))
         }),
 
         create: Effect.fn('Layouts.create')(function* (

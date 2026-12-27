@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import { Context, Effect, FileSystem, Layer, Option, Path, PlatformError } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path, PlatformError } from 'effect'
 import { isPlanMainSlug, layoutFileName, slugify, slugOfFileName } from '../src/model/layoutNames.ts'
 import { validatePlan } from '../src/model/validate.ts'
 import type { PlanSummary, SpaceInfo, TemplateInfo } from './api.ts'
 import { BadRequest, Conflict, NotFound } from './api.ts'
 import { ServerConfig } from './config.ts'
+import { changedAt, mapFew, namesIn, rememberFacts } from './fileFacts.ts'
 
 // Where everyone's data lives (docs/adr/0010-spaces.md). A space is one person's
 // (or one household's) corner of the app: their plans, the layouts of each plan
@@ -172,46 +173,38 @@ export class Spaces extends Context.Service<
         if (!(yield* fs.exists(planFile(space, plan)))) return yield* new NotFound({ message: 'No such plan' })
       })
 
-      /** The newest change to a plan or its layouts. */
-      const updated = Effect.fnUntraced(function* (space: string, plan: string) {
-        const files = [planFile(space, plan)]
-        const layouts = layoutsDir(space, plan)
-        if (yield* fs.exists(layouts)) {
-          for (const f of yield* fs.readDirectory(layouts)) files.push(p.join(layouts, f))
-        }
-        const times = yield* Effect.all(
-          files.map((f) =>
-            fs.stat(f).pipe(
-              Effect.map((s) =>
-                Option.getOrElse(
-                  Option.map(s.mtime, (d) => d.getTime()),
-                  () => 0,
-                ),
-              ),
-              Effect.catchDefect(() => Effect.succeed(0)),
-            ),
-          ),
-        )
-        return new Date(Math.max(...times)).toISOString()
-      })
+      /** What a space's page shows of a plan file. */
+      const planFacts = rememberFacts((file) =>
+        Effect.map(readJsonOrEmpty(file), (plan) => ({
+          name: typeof plan.name === 'string' ? plan.name : null,
+          subtitle: typeof plan.subtitle === 'string' ? plan.subtitle : '',
+          sketched: !!plan.sketch,
+        })),
+      )
+
+      /** The newest change to a plan's layouts, in ms; 0 without any. */
+      const layoutsChanged = async (space: string, plan: string) => {
+        const dir = layoutsDir(space, plan)
+        let newest = 0
+        for (const f of await namesIn(dir)) newest = Math.max(newest, await changedAt(p.join(dir, f)))
+        return newest
+      }
 
       const plans = Effect.fnUntraced(function* (space: string): Effect.fn.Return<PlanSummary[]> {
         const dir = p.join(spaceDir(space), 'plans')
         const files = (yield* fs.exists(dir))
           ? (yield* fs.readDirectory(dir)).filter((f) => f.endsWith('.plan.json'))
           : []
-        const out: PlanSummary[] = []
-        for (const f of files) {
-          const id = f.replace(/\.plan\.json$/, '')
-          const plan = yield* readJsonOrEmpty(p.join(dir, f))
-          out.push({
-            id,
-            name: typeof plan.name === 'string' ? plan.name : id,
-            subtitle: typeof plan.subtitle === 'string' ? plan.subtitle : '',
-            sketched: !!plan.sketch,
-            updated: yield* updated(space, id),
-          })
-        }
+        const ids = files.map((f) => f.replace(/\.plan\.json$/, ''))
+        const facts = yield* planFacts(files.map((f) => p.join(dir, f)))
+        const furnished = yield* Effect.promise(() => mapFew(ids, (id) => layoutsChanged(space, id)))
+        const out = ids.map((id, i) => ({
+          id,
+          name: facts[i]?.facts.name ?? id,
+          subtitle: facts[i]?.facts.subtitle ?? '',
+          sketched: facts[i]?.facts.sketched ?? false,
+          updated: new Date(Math.max(facts[i]?.changed ?? 0, furnished[i])).toISOString(),
+        }))
         return out.sort((a, b) => b.updated.localeCompare(a.updated))
       })
 
