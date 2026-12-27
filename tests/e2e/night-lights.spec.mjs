@@ -91,7 +91,14 @@ test('the evening and a new lamp build no shaders of their own', async ({ page }
   await settled()
   expect((await frames()) - drawn, 'frames while building ahead').toBe(0)
 
+  // A lamp out of sight when the day comes (as on a wall that is cut away) is not lit when it is back.
+  const move = (y) => page.evaluate((y) => window.__decor.getState().update('lamp-3', { at: [5.2, y, 1.8] }), y)
+  await move(-100)
+  await page.waitForTimeout(300)
+  expect(await lit(), 'lamps lit with one out of sight').toBe(2)
   await page.locator('canvas').press('l')
+  await page.waitForTimeout(300)
+  await move(0)
   await page.waitForTimeout(300)
   expect(await lit(), 'lamps lit by day').toBe(0)
 })

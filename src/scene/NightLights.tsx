@@ -6,15 +6,11 @@ import { useView } from '../store'
 import { nightLightsIn, quickToBuild, shaderLights, STEP } from './lightCount'
 import { shadersAhead } from './shadersAhead'
 
-/** Lights the `count` nearest the camera; for any home a graphics card can take, that is all of them. */
-function light(lights: THREE.Light[], count: number, camera: THREE.Camera) {
-  if (count > 0 && count < lights.length) {
-    const distance = new Map(
-      lights.map((l) => [l, l.getWorldPosition(new THREE.Vector3()).distanceTo(camera.position)]),
-    )
-    lights.sort((a, b) => distance.get(a)! - distance.get(b)!)
-  }
-  lights.forEach((l, i) => (l.visible = i < count))
+/** The `count` of them nearest the camera; for any home a graphics card can take, that is all. */
+function nearest(lights: THREE.Light[], count: number, camera: THREE.Camera): THREE.Light[] {
+  if (count >= lights.length) return lights
+  const distance = new Map(lights.map((l) => [l, l.getWorldPosition(new THREE.Vector3()).distanceTo(camera.position)]))
+  return lights.sort((a, b) => distance.get(a)! - distance.get(b)!).slice(0, count)
 }
 
 /**
@@ -28,19 +24,29 @@ export function NightLights() {
   // Read by React like <Lights> does, so the sun's shadow and these lights change in the same frame.
   const evening = useView((s) => s.lighting === 'evening')
   const spares = useRef<THREE.Group>(null)
+  const lit = useRef<THREE.Object3D[]>([])
   const ahead = useMemo(() => shadersAhead(), [])
   useEffect(() => () => ahead.dispose(), [ahead])
 
   // After everything has moved or hidden itself (priority 0), before the composer draws (1).
   useFrame(({ gl, scene, camera }) => {
-    const { spots, points } = nightLightsIn(scene, spares.current)
     const max = gl.capabilities.maxFragmentUniforms
-    const count = shaderLights({ spots: spots.length, points: points.length }, max)
-    light(spots, evening ? count.spots : 0, camera)
-    light(points, evening ? count.points : 0, camera)
-    spares.current!.children.forEach((s, i) => (s.visible = evening && i < count.points - points.length))
+    // By day this is all there is to do: looking for the lights on every frame adds up in a big home.
+    for (const l of lit.current) l.visible = false
+    lit.current = []
+    if (evening) {
+      const { spots, points } = nightLightsIn(scene, spares.current)
+      const count = shaderLights({ spots: spots.length, points: points.length }, max)
+      lit.current = [
+        ...nearest(spots, count.spots, camera),
+        ...nearest(points, count.points, camera),
+        ...spares.current!.children.slice(0, Math.max(0, count.points - points.length)),
+      ]
+      for (const l of lit.current) l.visible = true
+    }
     ahead.afterFrame(() => {
       if (!useDecor.getState().loaded) return null
+      const { spots, points } = nightLightsIn(scene, spares.current)
       const lamps = points.length + (evening ? STEP : 0)
       const lights = shaderLights({ spots: spots.length, points: lamps }, max)
       return quickToBuild(lights) ? { gl, scene, camera, lights } : null

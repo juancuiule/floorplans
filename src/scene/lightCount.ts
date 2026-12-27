@@ -56,7 +56,7 @@ export function nightLightsIn(root: THREE.Object3D, except: THREE.Object3D | nul
     if (o === except) return
     if ((o as THREE.SpotLight).isSpotLight) found.spots.push(o as THREE.SpotLight)
     else if ((o as THREE.PointLight).isPointLight) found.points.push(o as THREE.PointLight)
-    else if (o.visible) o.children.forEach(visit)
+    else if (o.visible) for (const child of o.children) visit(child)
   }
   visit(root)
   return found
