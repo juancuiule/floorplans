@@ -1,4 +1,4 @@
-import { invalidate, useFrame } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { FurnitureItem } from '../../../model/decor'
@@ -9,6 +9,7 @@ import { B, Rod } from './common'
 import { mat } from './furnitureMaterials'
 import { Mug } from './Decor'
 import { GLAZES, glazeMaterial } from './glaze'
+import { loneFrame } from '../../loneFrame'
 
 // Wall pieces: origin on the wall surface, y = bottom edge, +z out of the wall.
 
@@ -442,7 +443,7 @@ export function StationClock({ item }: { item: FurnitureItem }) {
   const hands = useRef<{ o: THREE.Object3D; sx: number; hour: boolean }[]>([])
   // The canvas renders on demand: wake it now and then so the hands keep moving.
   useEffect(() => {
-    const id = setInterval(() => invalidate(), 20_000)
+    const id = setInterval(loneFrame, 20_000)
     return () => clearInterval(id)
   }, [])
   useFrame(() => {

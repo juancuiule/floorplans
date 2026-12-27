@@ -146,6 +146,10 @@ The view mode that cuts away the exterior walls facing the camera down to a stub
 **X-ray**:
 The view mode that makes every wall translucent.
 
+**Soft picture**:
+What the scene shows while things move on a machine without a graphics card: the scene at half size, without contact shading. The **full picture** replaces it once everything is still.
+_Avoid_: draft, preview, low quality
+
 **Walk mode**:
 Moving through the apartment at eye height, colliding with walls and furniture.
 

@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { EffectComposer, N8AO, SMAA, ToneMapping } from '@react-three/postprocessing'
-import { ToneMappingMode } from 'postprocessing'
+import { ToneMappingMode, type EffectComposer as Composer } from 'postprocessing'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useDecor } from '../decor/store'
@@ -12,6 +12,7 @@ import { ceilingFitting, setStructure, useStructure } from '../project/structure
 import { useView } from '../store'
 import { CameraRig } from './CameraRig'
 import { setFinishes } from './materials'
+import { MovingPicture } from './MovingPicture'
 import { requestShadowUpdate, shadowOnly, takeShadowUpdate } from './shadows'
 import { SunOccluders } from './SunOccluders'
 import { daylight } from '../sun/daylight'
@@ -294,6 +295,8 @@ export function Scene() {
   )
 }
 
+const TONE_MAPPING = ToneMappingMode.NEUTRAL
+
 /**
  * Postprocessing. MSAA on the scene target only at 1x: on high-density
  * screens the pixels are small enough for SMAA alone, and 4x MSAA on a
@@ -301,11 +304,15 @@ export function Scene() {
  */
 function Effects() {
   const dpr = useThree((s) => s.viewport.dpr)
+  const composer = useRef<Composer>(null)
   return (
-    <EffectComposer multisampling={dpr > 1.2 ? 0 : 4}>
-      <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
-      <SMAA />
-      <ToneMapping mode={ToneMappingMode.NEUTRAL} />
-    </EffectComposer>
+    <>
+      <EffectComposer ref={composer} multisampling={dpr > 1.2 ? 0 : 4}>
+        <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.8} halfRes />
+        <SMAA />
+        <ToneMapping mode={TONE_MAPPING} />
+      </EffectComposer>
+      <MovingPicture composer={composer} toneMapping={TONE_MAPPING} />
+    </>
   )
 }

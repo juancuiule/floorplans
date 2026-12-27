@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "kind": "furniture",
+      "id": "clock",
+      "type": "stationClock",
+      "at": [
+        2.17,
+        2.39,
+        0.83
+      ],
+      "rotation": 0,
+      "size": [
+        0.09,
+        0.17,
+        0.38
+      ],
+      "finish": {
+        "body": "#dcc196",
+        "metal": "#1d1d1d",
+        "fabric": "#e6e0d4"
+      },
+      "options": {},
+      "facing": "z+",
+      "host": "entry-main"
+    }
+  ]
+}

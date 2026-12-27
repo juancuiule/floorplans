@@ -108,6 +108,10 @@ sequenceDiagram
 
 The canvas renders on demand, shadow maps update only on request, and static geometry is merged per material ([ADR 0006](adr/0006-render-on-demand.md)). Code that changes the scene outside React must call `invalidate()`; code that moves geometry must call `requestShadowUpdate()`.
 
+Without a graphics card the browser draws on the CPU and a full frame takes about a second. There, and only there, the scene shows the **soft picture** while things move, half the size and without contact shading, and the full one 200 ms after they stop (`scene/MovingPicture.tsx`). The renderer's name tells (`scene/softwareRenderer.ts`): timing frames would also catch a fast card that another program keeps busy. A small change that nothing follows, such as a clock's hands, asks with `loneFrame()` and goes straight to the full picture. `window.__soft` is true while the canvas shows the soft picture.
+
+![The full picture, half size with contact shading (not chosen) and the soft picture](images/soft-picture.webp)
+
 Walls come from the active shell ([ADR 0008](adr/0008-structure-as-layout-data.md)), never the plan's shell directly. Decor models are parametric components ([ADR 0007](adr/0007-parametric-furniture.md)).
 
 ## Testing
