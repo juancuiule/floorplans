@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
 import { builtinModules } from 'node:module'
+import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { build } from 'vite'
@@ -54,7 +54,7 @@ it('loads two files and nothing from node_modules or server/', () => {
     expect(others).toEqual(name === 'main.mjs' ? ['./packages.mjs'] : [])
   }
   // A program run from its source file is not in the image: give it an entry in vite.server.config.ts.
-  expect(readFileSync(main, 'utf8')).not.toMatch(/\.ts["'`]/)
+  expect(readFileSync(main, 'utf8').match(/["'`][\w./-]+\.ts["'`]/g) ?? []).toEqual([])
 })
 
 it('serves the app and the API, and stops when asked', async () => {

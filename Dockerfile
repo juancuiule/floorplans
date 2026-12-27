@@ -10,7 +10,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
-RUN CI=true pnpm install --prod --frozen-lockfile
+RUN rm -rf node_modules && pnpm install --prod --frozen-lockfile
 
 # Runtime stage: Node, the bundles and the examples (the plan templates).
 FROM node:24-alpine
