@@ -21,10 +21,12 @@ export interface LightCount {
 const vectors = ({ spots, points }: LightCount) => spots * SPOT_VECTORS + points * POINT_VECTORS
 
 /**
- * Whether shaders with this many lights build quickly enough to do it unasked:
- * a home of 20 rooms does, one of 50 takes about a second for each program.
+ * Whether shaders with this many lights can be built unasked. The driver holds
+ * up drawing as it finishes each program, for longer the more lights are in it:
+ * about 25 ms in a home of five rooms, which passes for a frame, and 100 ms in
+ * one of 20, which would show if the view starts to move just then.
  */
-export const quickToBuild = (count: LightCount) => vectors(count) <= 256
+export const quickToBuild = (count: LightCount) => vectors(count) <= 96
 
 /**
  * How many lights the shaders are built for, spares included, when this many

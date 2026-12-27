@@ -31,9 +31,9 @@ describe('shaderLights', () => {
 })
 
 describe('quickToBuild', () => {
-  it('covers 20 rooms, not 50', () => {
-    expect(quickToBuild({ spots: 20, points: 16 })).toBe(true)
-    expect(quickToBuild({ spots: 50, points: 40 })).toBe(false)
+  it('covers five rooms with a few lamps in each, not 20', () => {
+    expect(quickToBuild({ spots: 5, points: 14 })).toBe(true)
+    expect(quickToBuild({ spots: 20, points: 16 })).toBe(false)
   })
 })
 
