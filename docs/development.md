@@ -85,6 +85,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
+| `resize` | Dragging the window edge draws a few frames, not one per step; the canvas fills the window throughout and ends at its exact size. |
 
 ## Screenshots and dev tools
 
