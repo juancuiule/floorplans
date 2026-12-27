@@ -6,6 +6,7 @@ import { useDecor } from '../../decor/store'
 import type { LampItem } from '../../model/decor'
 import { useView } from '../../store'
 import { Merged } from '../Merged'
+import { LampLight } from '../NightLight'
 
 const metal = new THREE.MeshStandardMaterial({ color: '#b9bbbd', roughness: 0.3, metalness: 0.8 })
 const wood = new THREE.MeshStandardMaterial({ color: '#b08557', roughness: 0.7 })
@@ -46,16 +47,15 @@ function useLampMaterials(item: LampItem) {
 }
 
 /**
- * Real lights only exist in the evening: every light adds shader cost even when
- * dim, and against daylight the emissive shades carry the look on their own.
+ * Real lights are only lit in the evening (by <NightLights>): every light adds shader cost even
+ * when dim, and against daylight the emissive shades carry the look on their own.
  */
 const EVENING_FACTOR = 0.55
 
 function Bulb({ position, item, scale = 1 }: { position: [number, number, number]; item: LampItem; scale?: number }) {
-  const evening = useView((s) => s.lighting === 'evening')
-  if (!evening || !item.on) return null
+  if (!item.on) return null
   const power = LAMPS[item.type].power * item.brightness * scale * EVENING_FACTOR
-  return <pointLight position={position} intensity={power} distance={7} decay={2} color={warmthColor(item.warmth)} />
+  return <LampLight position={position} intensity={power} distance={7} decay={2} color={warmthColor(item.warmth)} />
 }
 
 /** A lamp in local space. Surface lamps stand on the origin; ceiling lamps hang from it; wall lamps face +z. */
@@ -338,8 +338,8 @@ function ExitCeiling({ item }: { item: LampItem }) {
       <mesh position={[0, y - H / 2 - 0.008, 0]} material={mats.cap}>
         <boxGeometry args={[W + 0.02, 0.016, D + 0.02]} />
       </mesh>
-      {item.on && evening && (
-        <pointLight
+      {item.on && (
+        <LampLight
           position={[0, y - H / 2 - 0.14, 0]}
           intensity={LAMPS.exitCeiling.power * item.brightness}
           distance={3.5}
@@ -369,7 +369,6 @@ function exitTexture() {
 
 /** Red glass EXIT cube on a chrome wall plate, lettered on its sides. */
 function ExitCube({ item }: { item: LampItem }) {
-  const evening = useView((s) => s.lighting === 'evening')
   const dusk = useView((s) => s.dusk)
   const lit = item.on ? item.brightness * (0.3 + 0.7 * dusk) : 0
   const mats = useMemo(() => {
@@ -396,8 +395,8 @@ function ExitCube({ item }: { item: LampItem }) {
       <mesh position={[0.05, -0.12, 0.03]} material={metal}>
         <cylinderGeometry args={[0.002, 0.002, 0.14, 4]} />
       </mesh>
-      {item.on && evening && (
-        <pointLight
+      {item.on && (
+        <LampLight
           position={[0, 0, 0.3]}
           intensity={LAMPS.exit.power * item.brightness}
           distance={3}
