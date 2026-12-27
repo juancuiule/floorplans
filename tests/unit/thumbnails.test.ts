@@ -5,7 +5,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApi } from '../../server/node'
 
@@ -241,13 +241,14 @@ describe('scene copies', { timeout: 30_000 }, () => {
     expect(await cached()).toHaveLength(1)
   })
 
-  it('show what is under transparent pixels, as a print does, or are left out with the thumbnail', async () => {
+  it('look on a wall like the image, clear pixels included, or the scene shows only the image', async () => {
     await artwork('1 soft edge.png', await halves(300, [0, 0, 0, 0], 0.02))
     await artwork('2 clear over black.png', await halves(300, [0, 0, 0, 0]))
     await artwork('3 clear over white.png', await halves(300, [255, 255, 255, 0]))
     await artwork('4 opaque.png', await halves(300, [255, 255, 255, 255]))
+    await artwork('5 cmyk.jpg', await noise(300, 300).toColourspace('cmyk').jpeg({ quality: 100 }).toBuffer())
     const images = await listWhen(allReady)
-    expect(images.map((i) => !!i.scene)).toEqual([true, true, false, true])
+    expect(images.map((i) => !!i.scene)).toEqual([true, true, false, true, false])
     for (const img of images.filter((i) => i.scene))
       expect((await (await openScene(img)).metadata()).hasAlpha).toBe(false)
   })
@@ -257,7 +258,7 @@ describe('scene copies', { timeout: 30_000 }, () => {
     await artwork('p3.png', data)
     const [img] = await listWhen(allReady)
     // Its own reader converts to sRGB unless told to keep the profile.
-    const numbers = async (s: sharp.Sharp) => [...(await s.keepIccProfile().png().toBuffer().then(rawOf))]
+    const numbers = async (s: Sharp) => [...(await s.keepIccProfile().png().toBuffer().then(rawOf))]
     const rawOf = (png: Buffer) =>
       sharp(png)
         .keepIccProfile()

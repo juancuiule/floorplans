@@ -22,10 +22,10 @@ import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 
 /** Part of every name: raise it when server/makeThumbnail.ts changes what it makes. */
 const VERSION = 2
-const NAME = /^[0-9a-f]{32}-\d+-\d+-\d+(-transparent|-scene)?\.webp$/
-/** What follows an image's key in the names of its copies, and of those being written. */
-const COPY = { thumbnail: '.webp', transparent: '-transparent.webp', scene: '-scene.webp' }
-const ENDING = /(-transparent|-scene)?\.webp(\.part)?$/
+const NAME = /^[0-9a-f]{32}-\d+-\d+-\d+(-panel|-scene)?\.webp$/
+/** How the names of an image's copies end. A panel-only thumbnail would not look like the image on a wall. */
+const COPY = { thumbnail: '.webp', panelOnly: '-panel.webp', scene: '-scene.webp' }
+const ENDING = /(-panel|-scene)?\.webp(\.part)?$/
 /** The exit code of server/makeThumbnail.ts when sharp cannot be loaded. */
 const NO_SHARP = 3
 /** How long one may take, on a slow machine with other things to do. */
@@ -89,7 +89,7 @@ export class Thumbnails extends Context.Service<
         const { result, said, why } = yield* make(image, thumbnail, scene)
         if (result === 'made') {
           if (said.includes('scene')) yield* files.rename(scene, copies + COPY.scene)
-          yield* files.rename(thumbnail, copies + (said.includes('transparent') ? COPY.transparent : COPY.thumbnail))
+          yield* files.rename(thumbnail, copies + (said.includes('panel') ? COPY.panelOnly : COPY.thumbnail))
           known.delete(copies)
           return
         }
@@ -120,7 +120,7 @@ export class Thumbnails extends Context.Service<
               const name = `${key}-${stat.size}-${Math.max(0, changed)}-${VERSION}`
               current.add(name)
               const url = (copy: string) => `/api/spaces/${space}/thumbnails/${name}${copy}`
-              if (kept.has(name + COPY.transparent)) return { ...img, thumbnail: url(COPY.transparent) }
+              if (kept.has(name + COPY.panelOnly)) return { ...img, thumbnail: url(COPY.panelOnly) }
               if (kept.has(name + COPY.thumbnail))
                 return {
                   ...img,

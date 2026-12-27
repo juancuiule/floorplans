@@ -39,6 +39,8 @@ it('shows the image itself when it has no thumbnail, or its thumbnail does not l
   const without = await show({ name: 'a b.png', url })
   expect(without.img.getAttribute('src')).toBe(url)
   expect(without.img.hasAttribute('fetchpriority')).toBe(false)
+  // The scene's way of asking: one download serves both.
+  expect(without.img.getAttribute('crossorigin')).toBe('anonymous')
   await without.close()
   const broken = await show({ name: 'a b.png', url, thumbnail })
   await act(async () => broken.img.dispatchEvent(new Event('error')))

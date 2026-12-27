@@ -2,7 +2,8 @@ import { statSync, writeFileSync } from 'node:fs'
 import type { Sharp } from 'sharp'
 
 // Makes an image's thumbnail and scene copy: node server/makeThumbnail.ts <image> <thumbnail.webp> <scene.webp>
-// Prints `transparent` when the image is, and `scene` when it wrote a scene copy.
+// Prints `scene` when it wrote a scene copy, and `panel` when only the panel can use the
+// thumbnail: on a wall, a copy would not look like the image.
 //
 // A program of its own (run by server/thumbnails.ts) because it decodes files
 // people upload with a native library: a crash, a hang or the memory of a huge
@@ -98,7 +99,8 @@ async function makeCopies(from: string, thumbnailTo: string, sceneTo: string) {
     .webp({ quality: 75, effort: 6 })
     .toFile(thumbnailTo)
 
-  if (hasAlpha && (await hidesColor(copy(), scale < 1))) return console.log('transparent')
+  // Browsers convert CMYK their own way.
+  if (space === 'cmyk' || (hasAlpha && (await hidesColor(copy(), scale < 1)))) return console.log('panel')
   const scene = await copy().removeAlpha().webp({ quality: 80 }).toBuffer()
   if (scene.length > statSync(from).size * WORTH_KEEPING) return
   writeFileSync(sceneTo, scene)
