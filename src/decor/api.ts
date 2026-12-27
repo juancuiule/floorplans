@@ -1,4 +1,5 @@
 import type { LayoutInfo } from '../model/layoutNames'
+import { takeEarly } from '../project/early'
 
 export type { LayoutInfo }
 
@@ -21,6 +22,9 @@ export type LayoutRead =
   | { ok: false; reason: 'no-api' }
   /** The file is not JSON (a hand edit half done). */
   | { ok: false; reason: 'broken-file' }
+
+/** The browser's fetch, except that a GET the page already asked for takes that answer (src/project/early.ts). */
+const fetch = (url: string, init?: RequestInit) => (init ? undefined : takeEarly(url)) ?? globalThis.fetch(url, init)
 
 let scope = { space: '', plan: '' }
 
