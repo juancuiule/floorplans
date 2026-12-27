@@ -1,10 +1,11 @@
-// Every edit draws one frame (docs/adr/0006), so that frame has to be complete.
-// This plays random edits of every kind and compares what it left on screen, and
-// in the sun's shadow map, with what extra frames draw, and with what the same
-// layout looks like when every item is built from scratch.
+// An edit renders only the items it changes (docs/adr/0006), so nothing may stay
+// behind with an old picture. This plays random edits of every kind and compares
+// what each left on screen, and in the sun's shadow map, with what extra frames
+// draw, and with what the same layout looks like when every item is built from
+// scratch.
 //
 // By default it makes each kind of edit once, in one view. For a long hunt in
-// every view: EDITS=300 SEED=7 pnpm test:e2e one-frame
+// every view: EDITS=300 SEED=7 pnpm test:e2e edit-picture
 import { expect, test } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { furnished } from './furnished.mjs'
@@ -325,7 +326,7 @@ async function install(seed) {
         )
     },
     'new furniture': () => {
-      const type = pick(Object.keys(FURNITURE))
+      const type = pick(Object.keys(FURNITURE).filter((t) => !/clock/i.test(t))) // clocks tell the time
       const f = FURNITURE[type]
       const at = f.mount === 'wall' ? wall() : { at: [4, f.mount === 'ceiling' ? 2.6 : 0, 1.5] }
       return place({ ...base(), kind: 'furniture', type, size: f.size, finish: f.finish, options: f.options, ...at })
@@ -407,12 +408,12 @@ async function install(seed) {
 for (const [i, [name, query]] of Object.entries(VIEWS)
   .slice(0, process.env.EDITS ? undefined : 1)
   .entries())
-  test(`the frame an edit draws is complete: ${name}`, async ({ page }) => {
+  test(`an edit leaves the picture a fresh start would draw: ${name}`, async ({ page }) => {
     test.setTimeout(60_000 + EDITS * 4000)
     const errors = watchErrors(page)
-    writeFileSync(layoutFile('test-one-frame'), JSON.stringify(furnished()))
+    writeFileSync(layoutFile('test-edit-picture'), JSON.stringify(furnished()))
     await page.route(/youtube-nocookie\.com/, (r) => r.fulfill({ contentType: 'text/html', body: '' }))
-    await page.goto(`${appUrl(BASE_URL)}&${query}&decor=test-one-frame&dims=0`)
+    await page.goto(`${appUrl(BASE_URL)}&${query}&decor=test-edit-picture&dims=0`)
     await page.waitForFunction(() => window.__edit?.decor.getState().items.length, null, { timeout: 60000 })
     await page.waitForLoadState('networkidle')
     await page.evaluate(install, SEED * 1000 + i * 17)

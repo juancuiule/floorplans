@@ -1,5 +1,5 @@
-// Where a dragged piece ends up must not depend on what was redrawn on the way
-// (docs/adr/0006). This plays random drags with the mouse twice: as the app does
+// Where a dragged piece ends up must not depend on what was rendered again on the
+// way (docs/adr/0006). This plays random drags with the mouse twice: as the app does
 // it, and with every item built again and extra frames drawn after every fifth move.
 // Where every item is, where it is drawn and the guides must be the same after
 // every move.

@@ -358,10 +358,7 @@ export function DecorLayer() {
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
   const controls = useThree((s) => s.controls) as unknown as CameraControls | null
   const gl = useThree((s) => s.gl)
-  // One frame is enough: this runs after the effects of every item below, so the scene is
-  // already as it should be. What arrives later (an artwork's image) or keeps moving
-  // (a desk changing height) asks for its own.
-  useEffect(() => requestShadowUpdate(1), [items])
+  useEffect(() => requestShadowUpdate(), [items])
 
   // End a drag wherever the pointer is released.
   useEffect(() => {
@@ -486,12 +483,11 @@ function OutlineBox({
       invalidate()
     }
   }, [scene, helper, invalidate])
-  // After the item has settled whether it shows (priority 0), before the frame is drawn (1).
   useFrame(() => {
     const t = target.current
     if (!t) return
     helper.visible = t.visible
     helper.box.setFromObject(t).expandByScalar(0.02)
-  }, 0.5)
+  })
   return null
 }
