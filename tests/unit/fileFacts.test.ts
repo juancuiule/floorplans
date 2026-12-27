@@ -28,6 +28,9 @@ const later = (ms = 60_000) => {
   vi.spyOn(Date, 'now').mockReturnValue(now + ms)
 }
 
+/** The disk's clock can take a few ms to move on; `later` skips the wait the server relies on. */
+const tick = () => new Promise((r) => setTimeout(r, 30))
+
 describe('rememberFacts', () => {
   const setup = () => {
     const reads: string[] = []
@@ -50,6 +53,7 @@ describe('rememberFacts', () => {
     expect(await look('a', 'b')).toEqual(['one', 'two'])
     expect(await look('b', 'a')).toEqual(['two', 'one'])
     expect(reads.sort()).toEqual(['a', 'b'])
+    await tick()
     await fs.writeFile(at('b'), 'three')
     expect(await look('a', 'b')).toEqual(['one', 'three'])
     expect(reads).toEqual(['a', 'b', 'b'])
@@ -57,8 +61,10 @@ describe('rememberFacts', () => {
 
   it('sees every one of many edits of the same size, made as fast as possible', async () => {
     const { at, look } = setup()
-    for (let i = 100; i < 160; i++) {
-      await fs.writeFile(at('a'), String(i))
+    await fs.writeFile(at('a'), '099')
+    for (let i = 100; i < 300; i++) {
+      // In place: emptying a file first makes some disks flush it, which takes long.
+      await fs.writeFile(at('a'), String(i), { flag: 'r+' })
       expect(await look('a')).toEqual([String(i)])
     }
   })
@@ -71,8 +77,7 @@ describe('rememberFacts', () => {
     await look('a')
     await look('a')
     expect(reads).toHaveLength(1)
-    // The disk's clock can take a few ms to move on.
-    await new Promise((r) => setTimeout(r, 30))
+    await tick()
     await fs.writeFile(at('a'), 'two')
     await fs.utimes(at('a'), atime, mtime)
     expect(await look('a')).toEqual(['two'])
@@ -95,6 +100,7 @@ describe('rememberFacts', () => {
     await fs.writeFile(at('a'), 'one')
     later()
     await look('a')
+    await tick()
     await fs.rm(at('a'))
     expect(await look('a', 'never')).toEqual([null, null])
     await fs.writeFile(at('a'), 'two')
