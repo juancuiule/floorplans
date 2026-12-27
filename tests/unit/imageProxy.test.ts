@@ -34,7 +34,7 @@ function body() {
   return { stream, send: (bytes: number) => out.enqueue(new Uint8Array(bytes)), end: () => out.close() }
 }
 
-const get = (url: string) => RemoteImages.use((images) => images.fetch(url))
+const get = (url: string) => Effect.flatMap(RemoteImages, (images) => images.fetch(url))
 /** Lets the promises and fibers under way get as far as they can. */
 const settle = Effect.promise(() => new Promise((r) => setTimeout(r, 20)))
 
