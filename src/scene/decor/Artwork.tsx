@@ -1,8 +1,8 @@
-import { useTexture } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { FRAME_STYLES } from '../../decor/catalog'
 import type { ArtworkItem } from '../../model/decor'
+import { usePrintImage } from './printImage'
 
 const PAPER = '#f7f5f0'
 
@@ -11,7 +11,7 @@ const PAPER = '#f7f5f0'
  * facing +z. The parent group handles position and facing.
  */
 export function Artwork({ item }: { item: ArtworkItem }) {
-  const source = useTexture(item.image)
+  const source = usePrintImage(item.image)
   const { w, h } = item.size
   const style = FRAME_STYLES.find((s) => s.id === item.frame.style) ?? FRAME_STYLES[1]
   const framed = style.id !== 'none' && style.id !== 'canvas'

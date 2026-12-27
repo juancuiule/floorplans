@@ -109,6 +109,8 @@ const Thumb = memo(function Thumb({
           ref={ref}
           src={small ?? img.url}
           alt=""
+          // As the scene asks for it, or the browser downloads an image both show twice.
+          crossOrigin="anonymous"
           loading="lazy"
           decoding="async"
           // A few KB each, or they would wait for every full-size image the scene is loading.

@@ -62,6 +62,8 @@ interface DecorState {
   /** Original state of an existing item being re-placed, restored on cancel. */
   backup: DecorItem | null
   library: LibraryImage[]
+  /** The library's list has been read, or could not be. */
+  libraryAnswered: boolean
   /** Why the last upload failed, for the panel. */
   uploadError: string | null
   tab: PanelTab
@@ -277,6 +279,7 @@ export const useDecor = create<DecorState>((rawSet, get) => {
     isDraft: false,
     backup: null,
     library: [],
+    libraryAnswered: false,
     uploadError: null,
     tab: 'artwork',
     finishes: DEFAULT_FINISHES,
@@ -342,7 +345,7 @@ export const useDecor = create<DecorState>((rawSet, get) => {
 
     refreshLibrary: async () => {
       const library = await listArtwork()
-      if (library) rawSet({ library })
+      rawSet(library ? { library, libraryAnswered: true } : { libraryAnswered: true })
     },
 
     upload: async (file) => {

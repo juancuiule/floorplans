@@ -8,34 +8,41 @@ import { NotFound } from './api.ts'
 import { ServerConfig } from './config.ts'
 import { fatalFileSystem, orMissing, Spaces } from './storage.ts'
 
-// Thumbnails of the artwork library, so the panel does not download every image
-// in full. Nobody waits for one: the library's list has the URLs of those that
-// are ready, the panel shows the image itself for the rest, and the missing ones
-// are made afterwards, one at a time, once nobody has opened a library or
-// uploaded to one for a while.
+// Copies of the artwork library's images, so nobody downloads them in full: a
+// thumbnail for the panel, and for the 3D scene, after the thumbnail, a scene copy
+// with all the detail a print shows. Nobody waits for one: the library's list has
+// the URLs of those that are ready, the image itself shows for the rest, and the
+// missing ones are made afterwards, one image at a time, once nobody has opened a
+// library or uploaded to one for a while.
 //
 // They live in the space's thumbnails/ folder: a cache, safe to delete, that goes
-// with the space. A thumbnail's name carries the size and modification time of its
-// image, so an image replaced by hand gets a new one.
+// with the space. A copy's name carries the size and modification time of its
+// image, so an image replaced by hand gets new ones. The thumbnail comes last: with
+// it there, an image without a scene copy is one that is better off without.
 
 /** Part of every name: raise it when server/makeThumbnail.ts changes what it makes. */
-const VERSION = 1
-const NAME = /^[0-9a-f]{32}-\d+-\d+-\d+\.webp$/
+const VERSION = 2
+const NAME = /^[0-9a-f]{32}-\d+-\d+-\d+(-transparent|-scene)?\.webp$/
+/** What follows an image's key in the names of its copies, and of those being written. */
+const COPY = { thumbnail: '.webp', transparent: '-transparent.webp', scene: '-scene.webp' }
+const ENDING = /(-transparent|-scene)?\.webp(\.part)?$/
 /** The exit code of server/makeThumbnail.ts when sharp cannot be loaded. */
 const NO_SHARP = 3
 /** How long one may take, on a slow machine with other things to do. */
 const TIMEOUT_MS = 120_000
 
-/** Runs server/makeThumbnail.ts at the lowest priority: 'made', 'failed', or 'no-sharp' when it never can. */
-const make = (from: string, to: string) =>
-  Effect.callback<{ result: 'made' | 'failed' | 'no-sharp'; why: string }>((resume) => {
+/** Runs server/makeThumbnail.ts at the lowest priority: 'made' and what it said, 'failed', or 'no-sharp' when it never can. */
+const make = (from: string, thumbnail: string, scene: string) =>
+  Effect.callback<{ result: 'made' | 'failed' | 'no-sharp'; said: string; why: string }>((resume) => {
     const script = path.join(import.meta.dirname, 'makeThumbnail.ts')
     const child = execFile(
       process.execPath,
-      [script, from, to],
+      [script, from, thumbnail, scene],
       { timeout: TIMEOUT_MS, killSignal: 'SIGKILL' },
-      (error, _out, why) =>
-        resume(Effect.succeed({ result: !error ? 'made' : error.code === NO_SHARP ? 'no-sharp' : 'failed', why })),
+      (error, said, why) =>
+        resume(
+          Effect.succeed({ result: !error ? 'made' : error.code === NO_SHARP ? 'no-sharp' : 'failed', said, why }),
+        ),
     )
     try {
       if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW)
@@ -48,9 +55,9 @@ const make = (from: string, to: string) =>
 export class Thumbnails extends Context.Service<
   Thumbnails,
   {
-    /** Adds the URLs of the thumbnails that are ready to a space's whole artwork list, and has the others made. */
+    /** Adds the URLs of the copies that are ready to a space's whole artwork list, and has the others made. */
     readonly addTo: (space: string, images: LibraryImage[]) => Effect.Effect<LibraryImage[]>
-    /** A thumbnail's bytes, always WebP. */
+    /** A thumbnail's or scene copy's bytes, always WebP. */
     readonly read: (space: string, thumbnail: string) => Effect.Effect<Uint8Array, NotFound>
   }
 >()('server/Thumbnails') {
@@ -61,8 +68,8 @@ export class Thumbnails extends Context.Service<
       const fs = fatalFileSystem(files)
       const spaces = yield* Spaces
       const { thumbnailsAfter } = yield* ServerConfig
-      const queue = yield* Queue.unbounded<{ image: string; thumbnail: string }>()
-      /** Thumbnails waiting, being made, or that cannot be made of the image as it is (until the server restarts). */
+      const queue = yield* Queue.unbounded<{ image: string; copies: string }>()
+      /** Copies waiting, being made, or that cannot be made of the image as it is (until the server restarts). */
       const known = new Set<string>()
       let available = true
       /** When a library was last opened or uploaded to. */
@@ -71,20 +78,23 @@ export class Thumbnails extends Context.Service<
       const folder = (space: string) => path.join(spaces.spaceDir(space), 'thumbnails')
 
       const makeNext = Effect.gen(function* () {
-        const { image, thumbnail } = yield* Queue.take(queue)
+        const { image, copies } = yield* Queue.take(queue)
         for (let wait; (wait = busyAt + thumbnailsAfter - Date.now()) > 0;) yield* Effect.sleep(wait)
         if (!available) return
         // Not recursive: a space deleted meanwhile must not come back as an empty folder.
-        yield* files.makeDirectory(path.dirname(thumbnail)).pipe(Effect.ignore)
-        // Renamed into place, so half a thumbnail never has its final name.
-        const part = `${thumbnail}.part`
-        const { result, why } = yield* make(image, part)
+        yield* files.makeDirectory(path.dirname(copies)).pipe(Effect.ignore)
+        // Renamed into place, so half a copy never has its final name.
+        const thumbnail = `${copies}${COPY.thumbnail}.part`
+        const scene = `${copies}${COPY.scene}.part`
+        const { result, said, why } = yield* make(image, thumbnail, scene)
         if (result === 'made') {
-          yield* files.rename(part, thumbnail)
-          known.delete(thumbnail)
+          if (said.includes('scene')) yield* files.rename(scene, copies + COPY.scene)
+          yield* files.rename(thumbnail, copies + (said.includes('transparent') ? COPY.transparent : COPY.thumbnail))
+          known.delete(copies)
           return
         }
-        yield* files.remove(part, { force: true })
+        yield* files.remove(thumbnail, { force: true })
+        yield* files.remove(scene, { force: true })
         if (result === 'no-sharp') {
           available = false
           yield* Effect.logWarning('No thumbnails: sharp cannot be loaded, the artwork library shows the images', why)
@@ -107,13 +117,20 @@ export class Thumbnails extends Context.Service<
               const changed = Option.match(stat.mtime, { onNone: () => 0, onSome: (d) => Math.floor(d.getTime()) })
               // A hash, because a name near the file system's limit has no room for a suffix.
               const key = createHash('sha256').update(img.name).digest('hex').slice(0, 32)
-              const name = `${key}-${stat.size}-${Math.max(0, changed)}-${VERSION}.webp`
+              const name = `${key}-${stat.size}-${Math.max(0, changed)}-${VERSION}`
               current.add(name)
-              if (kept.has(name)) return { ...img, thumbnail: `/api/spaces/${space}/thumbnails/${name}` }
-              const thumbnail = path.join(dir, name)
-              if (available && !known.has(thumbnail)) {
-                known.add(thumbnail)
-                yield* Queue.offer(queue, { image, thumbnail })
+              const url = (copy: string) => `/api/spaces/${space}/thumbnails/${name}${copy}`
+              if (kept.has(name + COPY.transparent)) return { ...img, thumbnail: url(COPY.transparent) }
+              if (kept.has(name + COPY.thumbnail))
+                return {
+                  ...img,
+                  thumbnail: url(COPY.thumbnail),
+                  scene: kept.has(name + COPY.scene) ? url(COPY.scene) : img.url,
+                }
+              const copies = path.join(dir, name)
+              if (available && !known.has(copies)) {
+                known.add(copies)
+                yield* Queue.offer(queue, { image, copies })
               }
               return img
             }),
@@ -121,7 +138,7 @@ export class Thumbnails extends Context.Service<
           )
           // Those of images replaced, renamed or deleted.
           for (const name of kept)
-            if (!current.has(name.replace(/\.part$/, '')))
+            if (!current.has(name.replace(ENDING, '')))
               yield* files.remove(path.join(dir, name), { force: true }).pipe(Effect.ignore)
           return listed
         }),

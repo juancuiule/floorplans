@@ -11,6 +11,11 @@ export interface LibraryImage {
   url: string
   /** A small version for the panel, when the server has one ready. What is hung is always `url`. */
   thumbnail?: string
+  /**
+   * What the scene shows after the thumbnail: a lighter copy, or `url` when none is lighter. Without
+   * it, the scene shows only `url`: there are no copies yet, or they would not look the same on a wall.
+   */
+  scene?: string
 }
 
 /** A request the server answered with an error, or did not answer. */
@@ -121,6 +126,9 @@ export const uploadArtwork = (file: File) =>
     body: file,
     headers: { 'Content-Type': 'application/octet-stream' },
   })
+
+/** Whether a link is to an image of the open space's library. */
+export const isLibraryImage = (link: string) => link.startsWith(`${spaceBase()}/artwork/`)
 
 /** Where the page loads a picture from: local paths as they are, other links through the dev server (no CORS). */
 export function screenImageSrc(link: string): string | null {
