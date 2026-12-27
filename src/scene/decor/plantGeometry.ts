@@ -34,6 +34,18 @@ export interface PlantModel {
   parts: PlantPart[]
   /** Approximate height, for the panel. */
   height: number
+  /** Collection only: what a build with another number of pots needs to reuse this one's. */
+  collection?: { seed: string; width: number; pots: PotEnd[] }
+}
+
+/** Where a collection stands once a pot is in: everything the next pot depends on. */
+interface PotEnd {
+  /** Random numbers drawn, and the place the next pot starts from. */
+  draws: number
+  x: number
+  z: number
+  /** Vertices so far, per material. */
+  vertices: Map<PlantMat, number>
 }
 
 // ---------- helpers ----------
@@ -62,6 +74,11 @@ class Bucket {
       clean.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(clean.getAttribute('position').count * 2), 2))
     list.push(clean)
     this.map.set(mat, list)
+  }
+  vertices(): Map<PlantMat, number> {
+    return new Map(
+      [...this.map].map(([mat, list]) => [mat, list.reduce((n, g) => n + g.getAttribute('position').count, 0)]),
+    )
   }
   parts(): PlantPart[] {
     return [...this.map].map(([mat, list]) => ({ mat, geometry: mergeGeometries(list)! }))
@@ -256,17 +273,31 @@ function pot(b: Bucket, style: PotStyle, { r, h }: PotSize, box = false) {
 
 // ---------- species ----------
 
+/** The first `count` vertices of a geometry, sharing its arrays. */
+function firstVertices(g: THREE.BufferGeometry, count: number): THREE.BufferGeometry {
+  const first = new THREE.BufferGeometry()
+  for (const [name, { array, itemSize }] of Object.entries(g.attributes))
+    first.setAttribute(name, new THREE.BufferAttribute(array.subarray(0, count * itemSize), itemSize))
+  return first
+}
+
+/**
+ * Builds a plant. `last` is an earlier model of the same plant, if there is one:
+ * a collection takes the pots it has in common from it. The result is the same without it.
+ */
 export function buildPlant(
   species: PlantSpecies,
   potStyle: PotStyle,
   seed: string,
   opts: { count?: number; spread?: number } = {},
+  last?: PlantModel,
 ): PlantModel {
   const r = seeded(seed + species)
   const b = new Bucket()
   const ps = POT_SIZES[species]
   const soilY = ps.h - 0.025
   let height = 1
+  let collection: PlantModel['collection']
 
   switch (species) {
     case 'monstera': {
@@ -620,7 +651,20 @@ export function buildPlant(
       const count = opts.count ?? 8
       let x = -width / 2
       let z = 0
-      for (let i = 0; i < count; i++) {
+      // A pot depends only on the ones before it, so another count changes the end of the row and no more.
+      const same = last?.collection?.seed === seed && last.collection.width === width
+      const pots = same ? last.collection!.pots.slice(0, Math.max(0, count)) : []
+      const kept = pots.at(-1)
+      let draws = 0
+      if (last && kept) {
+        for (const { mat, geometry } of last.parts) {
+          const n = kept.vertices.get(mat)
+          if (n) b.add(mat, firstVertices(geometry, n))
+        }
+        ;({ x, z } = kept)
+        for (; draws < kept.draws; draws++) r()
+      }
+      for (let i = pots.length; i < count; i++) {
         const pick = COLLECTION_SPECIES[Math.floor(r() * COLLECTION_SPECIES.length)]
         const d = pick.sizes[Math.floor(r() * pick.sizes.length)]
         if (x + d > width / 2) {
@@ -637,7 +681,10 @@ export function buildPlant(
           b.add(part.mat, g)
         }
         x += d + 0.012
+        draws += 2 + sub.parts.length
+        pots.push({ draws, x, z, vertices: b.vertices() })
       }
+      collection = { seed, width, pots }
       height = 0.2
       break
     }
@@ -740,7 +787,7 @@ export function buildPlant(
     }
   }
 
-  return { parts: b.parts(), height }
+  return { parts: b.parts(), height, collection }
 }
 
 /** One fat leaf of a strand: copied into every strand, never drawn itself. */

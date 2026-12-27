@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { PLANTS, POTS } from '../../src/decor/catalog'
@@ -160,6 +161,57 @@ describe('buildPlant', () => {
     expect(created('burro')).toBeLessThan(40)
     expect(created('windowBox')).toBeLessThan(600)
     expect(created('collection', { count: 29, spread: 1.2 })).toBeLessThan(2000)
+  })
+
+  describe('a collection built from an earlier model of it', () => {
+    const build = (count: number, last?: PlantModel, seed = 's', spread = 0.9) =>
+      buildPlant('collection', 'clay', seed, { count, spread }, last)
+    // A digest of the bytes: comparing arrays this long element by element takes minutes.
+    const arrays = (m: PlantModel) =>
+      m.parts.map((p) => {
+        const hash = createHash('sha1')
+        for (const n of ['position', 'normal', 'uv']) hash.update(p.geometry.getAttribute(n).array as Float32Array)
+        return `${p.mat} ${hash.digest('hex')}`
+      })
+
+    it('is the same as one built from scratch, wherever the slider came from', () => {
+      const fresh = Array.from({ length: 31 }, (_, count) => (count ? build(count) : undefined))
+      let m = build(10)
+      // One pot at a time over the whole slider, then jumps.
+      const counts = [...Array.from({ length: 20 }, (_, i) => 11 + i), ...Array.from({ length: 29 }, (_, i) => 29 - i)]
+      for (const count of [...counts.filter((c) => c > 0), 30, 2, 17, 17, 5, 29]) {
+        m = build(count, m)
+        expect(arrays(m), String(count)).toEqual(arrays(fresh[count]!))
+      }
+    })
+
+    it('leaves the earlier model as it was, and holds no more than its own pots', () => {
+      const ten = build(10)
+      const before = arrays(ten)
+      const three = build(3, ten)
+      expect(arrays(ten)).toEqual(before)
+      for (const p of three.parts) {
+        const { array, count } = p.geometry.getAttribute('position')
+        expect(array.buffer.byteLength).toBe(count * 3 * 4)
+      }
+    })
+
+    it('starts over for another seed or strip width', () => {
+      const m = build(10)
+      expect(arrays(build(12, m, 'other'))).toEqual(arrays(build(12, undefined, 'other')))
+      expect(arrays(build(12, m, 's', 1.4))).toEqual(arrays(build(12, undefined, 's', 1.4)))
+    })
+
+    it('creates geometries for the new pots only', () => {
+      const m = build(29)
+      const created = (count: number) => {
+        const before = geometriesSoFar()
+        build(count, m)
+        return geometriesSoFar() - before - 1
+      }
+      expect(created(28)).toBeLessThan(30)
+      expect(created(30)).toBeLessThan(150)
+    })
   })
 
   it('a clay pot comes with a saucer', () => {
