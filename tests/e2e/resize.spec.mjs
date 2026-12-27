@@ -12,7 +12,6 @@ test('a window drag draws a few frames and ends at the exact size', async ({ pag
   writeFileSync(layoutFile(DECOR), readFileSync('tests/e2e/fixtures/desk-and-wardrobe.json', 'utf8'))
   await page.goto(`${appUrl(BASE_URL)}&view=iso-balcony&decor=${DECOR}`)
   await waitForScene(page)
-  await page.waitForFunction(() => window.__frames >= 60).catch(() => {})
   await idle(page)
 
   const frames = () => page.evaluate(() => window.__frames)
@@ -32,7 +31,8 @@ test('a window drag draws a few frames and ends at the exact size', async ({ pag
   expect((await frames()) - f, 'frames for one change').toBeLessThanOrEqual(2)
 
   // A drag, in both directions. The scene container is resized from inside the page,
-  // so the steps come at the display's rate on any machine.
+  // so the steps come at the display's rate on any machine; the event is the one a
+  // window drag fires, which Canvas also listens to.
   for (const [from, to] of [
     [1400, 1000],
     [1000, 1400],
@@ -47,6 +47,7 @@ test('a window drag draws a few frames and ends at the exact size', async ({ pag
         for (let i = 1; i <= 30; i++) {
           const width = from + ((to - from) * i) / 30
           app.style.width = `${width}px`
+          window.dispatchEvent(new Event('resize'))
           if (Math.abs(canvas.getBoundingClientRect().width - width) > 1) unfilled++
           await new Promise(requestAnimationFrame)
         }
