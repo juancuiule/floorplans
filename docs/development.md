@@ -15,7 +15,7 @@
 | `src/ui/` | Panels, toolbar, inspector, edit bar. |
 | `src/sun/` | Solar position and daylight. |
 | `src/plan/` | Walk mode, the measure tool, clearances and obstacles. |
-| `server/` | The API (`api.ts`) over the spaces on disk (`storage.ts`); mounted on the dev server (`devServer.ts`) and, with the built app, by the production server (`main.ts`, `pnpm start`). |
+| `server/` | The API (`api.ts`) over the spaces on disk (`storage.ts`); mounted on the dev server (`devServer.ts`) and, with the built app, by the production server (`main.ts`). `pnpm build` bundles that one into `dist-server/` (`vite.server.config.ts`), which is what `pnpm start` and the Docker image run. |
 | `scripts/` | Importing a workspace as a space (`import-workspace.ts`), screenshot and performance tools. |
 | `tests/unit/`, `tests/e2e/` | Unit tests (vitest) and browser tests (Playwright). |
 
@@ -30,6 +30,8 @@ pnpm space:import examples/monoambiente    # a workspace folder as a new space; 
 ```
 
 Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
+
+`pnpm start` runs the server as it was at the last `pnpm build`, and warns when `server/` has changed since. The packages the app and the server use are `devDependencies`: they end up in the two bundles. `dependencies` is for what cannot be bundled, such as native modules, and is all the Docker image installs.
 
 ## API
 

@@ -1,5 +1,6 @@
 # Generated
 dist
+dist-server
 test-results
 pnpm-lock.yaml
 
