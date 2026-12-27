@@ -46,5 +46,19 @@ export default defineConfig(async ({ mode }) => {
   const api = await createApi({ dataDir, templatesDir: path.resolve('examples') })
   return {
     plugins: [react(), devApi(api, dataDir), earlyRequests()],
+    build: {
+      rolldownOptions: {
+        output: {
+          // Libraries apart from our code, so a browser keeps them after a deploy. React has
+          // its own file: every page needs it, and only the 3D app needs the rest.
+          codeSplitting: {
+            groups: [
+              { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 2 },
+              { name: 'three', test: /[\\/]node_modules[\\/]/, priority: 1 },
+            ],
+          },
+        },
+      },
+    },
   }
 })
