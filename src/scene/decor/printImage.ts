@@ -21,7 +21,7 @@ const textures = new THREE.TextureLoader()
 /** How long prints wait for the library's list before they ask for the image itself, in ms. */
 const LIST_WAIT = 3000
 /** How long large pictures wait when no thumbnail comes in, in ms: one that hangs holds nothing back for longer. */
-const THUMBNAIL_WAIT = 5000
+const THUMBNAIL_WAIT = 10_000
 /** Pauses before asking again for a picture that did not load, in ms. After the last, only a new connection does. */
 const PAUSES = [1000, 4000, 15_000, 60_000]
 

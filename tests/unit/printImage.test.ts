@@ -178,7 +178,7 @@ it('one thumbnail that hangs holds back neither the other prints nor its own for
   await hang(image('w-a'), image('w-b'))
   waiting.get(small('w-b'))!(true)
   waiting.delete(small('w-b'))
-  await lateFor(4900)
+  await lateFor(9900)
   expect(asked).toEqual([small('w-a'), small('w-b')])
   await lateFor(200)
   expect(asked.slice(2)).toEqual([scene('w-a'), scene('w-b')])
