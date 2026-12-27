@@ -85,6 +85,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
 | `edit-step` | A change draws one frame and re-renders only the items it touched, and that frame has the shadows, a pendant's cord and the TV's video in place. |
 | `one-frame` | Random edits of every kind: the one frame each draws equals what extra frames draw, on screen and in the shadow map, and equals the same layout built from scratch. `EDITS` and `SEED` make it longer. |
+| `drag-path` | Random drags with the mouse end in the same place, move by move, whether or not everything was drawn again on the way: snapping, guides, groups, turned and stacked pieces, undo. `DRAGS` and `SEED` make it longer; `PATH_LOG` writes the positions, to compare two versions. |
 | `edit` | Place, drag, undo/redo, nudge, rotate, copy/paste and delete, checking what gets saved. |
 | `render-on-demand` | Nothing renders while idle, and the x-ray fade, camera moves, a desk changing height and an orbit drag all get their frames. |
 

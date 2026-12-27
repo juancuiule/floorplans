@@ -6,14 +6,15 @@
 // By default it makes each kind of edit once, in one view. For a long hunt in
 // every view: EDITS=300 SEED=7 pnpm test:e2e one-frame
 import { expect, test } from '@playwright/test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
+import { furnished } from './furnished.mjs'
 import { BASE_URL, watchErrors } from './lib.mjs'
 import { appUrl, layoutFile } from './space.mjs'
 
 const EDITS = Number(process.env.EDITS ?? 30)
 const SEED = Number(process.env.SEED ?? 1)
 /** The GPU rounds a few pixels differently from one draw to the next, and more when the meshes are new and draw in another order. */
-const PIXELS = { extra: 12, rebuilt: 200 }
+const PIXELS = { extra: 12, rebuilt: 60 }
 
 const VIEWS = {
   day: 'view=iso-balcony&sun=16:30&date=2026-06-21',
@@ -315,7 +316,8 @@ async function install(seed) {
         s().update(
           i.id,
           pick([
-            { size: { preset: 'custom', w: between(0.2, 0.9), h: between(0.2, 0.9) } },
+            // It may now overlap the next one: see offWall.
+            { size: { preset: 'custom', w: between(0.2, 0.9), h: between(0.2, 0.9) }, at: elsewhere(i) },
             { frame: { style, color: color(), mat: pick(catalog.MAT_WIDTHS) } },
             { image: pick(images) },
             { fit: i.fit === 'cover' ? 'contain' : 'cover' },
@@ -402,41 +404,13 @@ async function install(seed) {
   await quiet()
 }
 
-/** The example's layout with what it lacks: a table, lamps of each mount, a TV playing a video. */
-function layout() {
-  const data = JSON.parse(readFileSync(layoutFile(null), 'utf8'))
-  const finish = { body: '#c49c6c', metal: '#1d1d1d', fabric: '#e6e0d4' }
-  const lamp = (id, type, at, more) => ({
-    ...{ kind: 'lamp', id, type, at, rotation: 0, on: true, brightness: 1, warmth: 2700, color: '#d8a23a' },
-    ...more,
-  })
-  // Clocks tell the time: their hands move between one picture and the next.
-  data.items = data.items.filter((i) => !/clock/i.test(i.type ?? ''))
-  const tv = data.items.find((i) => i.type === 'tvWall')
-  tv.options = { ...tv.options, screen: 'youtube', youtube: 'https://youtu.be/dQw4w9WgXcQ' }
-  data.items.push(
-    ...[lamp('pendant', 'pendant', [4.75, 2.6, 1.55]), lamp('globe', 'globe', [3.6, 2.6, 2])],
-    ...[lamp('tripod', 'tripod', [5, 0, 0.5]), lamp('on-desk', 'table', [6.75, 0.76, 0.25])],
-    lamp('sconce', 'sconce', [4.9, 1.6, 0], { facing: 'z+', host: 'side-bath' }),
-    ...[{ kind: 'furniture', id: 'table', type: 'diningTable', at: [5.9, 0, 1.95] }].map((i) => ({
-      ...i,
-      ...{ rotation: 0, size: [0.9, 0.74, 0.7], finish, options: {} },
-    })),
-    ...[{ kind: 'plant', id: 'on-table', species: 'succulent', pot: 'clay', at: [5.9, 0.74, 1.95] }].map((i) => ({
-      ...i,
-      ...{ rotation: 0, scale: 1 },
-    })),
-  )
-  return data
-}
-
 for (const [i, [name, query]] of Object.entries(VIEWS)
   .slice(0, process.env.EDITS ? undefined : 1)
   .entries())
   test(`the frame an edit draws is complete: ${name}`, async ({ page }) => {
     test.setTimeout(60_000 + EDITS * 4000)
     const errors = watchErrors(page)
-    writeFileSync(layoutFile('test-one-frame'), JSON.stringify(layout()))
+    writeFileSync(layoutFile('test-one-frame'), JSON.stringify(furnished()))
     await page.route(/youtube-nocookie\.com/, (r) => r.fulfill({ contentType: 'text/html', body: '' }))
     await page.goto(`${appUrl(BASE_URL)}&${query}&decor=test-one-frame&dims=0`)
     await page.waitForFunction(() => window.__edit?.decor.getState().items.length, null, { timeout: 60000 })
