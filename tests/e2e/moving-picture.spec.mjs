@@ -1,20 +1,22 @@
-// Softer frames while things move, only on a device whose full frames take too
-// long (src/scene/MovingPicture.tsx). The time comes from readPixels waiting
-// for the GPU, so the test makes the device fast or slow by replacing it, on
-// whatever this machine draws with.
+// Softer frames while things move, only without a graphics card
+// (src/scene/MovingPicture.tsx). The renderer's name tells, so the test gives it
+// one, whatever this machine draws with.
 import { expect, test } from '@playwright/test'
 import { BASE_URL, idle, watchErrors } from './lib.mjs'
 import { appUrl } from './space.mjs'
 
 const url = `${appUrl(BASE_URL)}&view=iso-balcony&decor=test-moving&dims=0&sun=15:00&date=2026-12-21`
 
-/** Opens the scene on a device whose GPU takes `ms` for a frame, and waits until it is still. */
-async function open(page, ms) {
-  await page.addInitScript((ms) => {
-    WebGL2RenderingContext.prototype.readPixels = () => {
-      window.__timed = (window.__timed ?? 0) + 1
-      const end = performance.now() + ms
-      while (performance.now() < end);
+const CARD = 'ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)'
+const NO_CARD = 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'
+
+/** Opens the scene as if `renderer` drew it, and waits until it is still. */
+async function open(page, renderer) {
+  await page.addInitScript((renderer) => {
+    const getParameter = WebGL2RenderingContext.prototype.getParameter
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      const UNMASKED_RENDERER = 0x9246
+      return name === UNMASKED_RENDERER ? renderer : getParameter.call(this, name)
     }
     // Which frames were soft, in order.
     let soft = false
@@ -26,7 +28,7 @@ async function open(page, ms) {
         window.__pictures.push(value ? 'soft' : 'full')
       },
     })
-  }, ms)
+  }, renderer)
   await page.goto(url)
   await page.waitForFunction(() => (window.__frames ?? 0) > 40, null, { timeout: 120_000 })
   await idle(page, { quiet: 1500, timeout: 120_000 })
@@ -60,20 +62,16 @@ const difference = (page, a, b) =>
     [a.toString('base64'), b.toString('base64')],
   )
 
-test('a fast device never gets the soft picture', async ({ page }) => {
-  await open(page, 1)
-  const pictures = await orbit(page)
-  expect(pictures.length, 'frames during the orbit').toBeGreaterThan(5)
-  expect(pictures).not.toContain('soft')
-  // Known to be fast by now: nothing is timed any more.
-  await page.evaluate(() => (window.__timed = 0))
-  expect(await orbit(page)).not.toContain('soft')
-  expect(await page.evaluate(() => window.__timed), 'times it waited for the GPU').toBe(0)
+test('with a graphics card, the soft picture is never drawn', async ({ page }) => {
+  await open(page, CARD)
+  await orbit(page)
+  expect(await page.evaluate(() => window.__frames)).toBeGreaterThan(5)
+  expect(await page.evaluate(() => window.__pictures)).toEqual([])
 })
 
-test('a slow device gets it while things move, then one full picture', async ({ page }) => {
+test('without one it is, while things move, then one full picture', async ({ page }) => {
   const errors = watchErrors(page)
-  await open(page, 150)
+  await open(page, NO_CARD)
   const before = await page.locator('canvas').first().screenshot()
   const pictures = await orbit(page)
   expect(pictures.length, 'frames during the orbit').toBeGreaterThan(5)
