@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { FurnitureItem } from '../../../model/decor'
 import { sharedEdgeMaterial } from '../../materials'
+import { raycastOutline } from '../../pick'
 import { seeded } from '../plantGeometry'
 import { B, Rod } from './common'
 import { mat } from './furnitureMaterials'
@@ -401,7 +402,7 @@ export function RetroClock({ item }: { item: FurnitureItem }) {
   return (
     <group position={[0, cy, 0]}>
       <mesh geometry={body} material={shell} castShadow />
-      <lineSegments geometry={edges} material={sharedEdgeMaterial()} />
+      <lineSegments geometry={edges} material={sharedEdgeMaterial()} raycast={raycastOutline} />
       <mesh position={[0, 0, fz]} material={face}>
         <circleGeometry args={[dialR, 40]} />
       </mesh>

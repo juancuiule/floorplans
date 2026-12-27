@@ -32,6 +32,19 @@ export function firstSolid(list: THREE.Intersection[]) {
   return list.find((i) => !seeThrough(i.object))
 }
 
+/**
+ * The `raycast` of drawn outlines: one hit at most, and none once a surface was
+ * hit. Three.js picks every line segment within 1 m of the ray, so a press on the
+ * floor used to collect hundreds of hits that `seeThrough` drops. The one hit
+ * stays for the background beside the model, where it is what lets a Shift-drag
+ * start a rubber band and a Shift+click keep the selection.
+ */
+export function raycastOutline(this: THREE.LineSegments, rc: THREE.Raycaster, hits: THREE.Intersection[]) {
+  if (hits.length) return
+  THREE.LineSegments.prototype.raycast.call(this, rc, hits)
+  hits.splice(1)
+}
+
 const raycaster = new THREE.Raycaster()
 const ndc = new THREE.Vector2()
 
