@@ -47,16 +47,19 @@ export function shaderLights({ spots, points }: LightCount, maxVectors: number):
 export type NightLightKind = 'spot' | 'point'
 
 /**
- * What is marked as a light of the evening under `root`, except inside
- * something hidden (a draft off the plan, a lamp on a cut-away wall).
+ * What is marked as a light of the evening under `root`. Inside something
+ * hidden (a wall that is cut away, a draft off the plan) none shines, but the
+ * points there are counted as `away`: they are back as the view turns, and
+ * nobody should wait for shaders while it does.
  */
-export function nightLightsIn(root: THREE.Object3D): Record<NightLightKind, THREE.Object3D[]> {
-  const found: Record<NightLightKind, THREE.Object3D[]> = { spot: [], point: [] }
-  const visit = (o: THREE.Object3D) => {
+export function nightLightsIn(root: THREE.Object3D) {
+  const found = { spot: [] as THREE.Object3D[], point: [] as THREE.Object3D[], away: 0 }
+  const visit = (o: THREE.Object3D, shown: boolean) => {
     const kind = o.userData.nightLight as NightLightKind | undefined
-    if (kind) found[kind].push(o)
-    else if (o.visible) for (const child of o.children) visit(child)
+    if (!kind) for (const child of o.children) visit(child, shown && o.visible)
+    else if (shown) found[kind].push(o)
+    else if (kind === 'point') found.away++
   }
-  visit(root)
+  visit(root, true)
   return found
 }

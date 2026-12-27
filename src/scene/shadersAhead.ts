@@ -76,9 +76,11 @@ export function shadersAhead() {
     let since = performance.now()
     for (const mesh of meshes) {
       for (const m of materialsOf(mesh)) {
-        if (done.get(m) === m.version) continue
+        const sides = sidesOf(m)
+        // three.js counts up the version of glass with every frame, so once will do for it.
+        if (sides.length > 1 ? done.has(m) : done.get(m) === m.version) continue
         const own = m.side
-        for (const side of sidesOf(m)) {
+        for (const side of sides) {
           if (gl.getContext().isContextLost()) return true
           const before = gl.getRenderTarget()
           gl.setRenderTarget(target)
@@ -89,15 +91,14 @@ export function shadersAhead() {
           const ready = gl.compileAsync(wearing(mesh, m), camera, stage)
           m.side = own
           gl.setRenderTarget(before)
-          const version = m.version
           await ready
           if (performance.now() - since > SLICE) {
             await turn()
             since = performance.now()
           }
           if (run !== mine) return false
-          done.set(m, version)
         }
+        done.set(m, m.version)
       }
     }
     return true

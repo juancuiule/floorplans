@@ -49,6 +49,22 @@ describe('nightLightsIn', () => {
     shown.add(lamp, downlight)
     draft.add(mark(new THREE.PointLight(), 'point'))
     draft.visible = false
-    expect(nightLightsIn(scene)).toEqual({ spot: [downlight], point: [lamp] })
+    expect(nightLightsIn(scene)).toEqual({ spot: [downlight], point: [lamp], away: 1 })
+  })
+
+  it('leaves the count as it is when a wall with a light on it is cut away', () => {
+    const scene = new THREE.Scene()
+    const wall = new THREE.Group()
+    const lamp = () => Object.assign(new THREE.Group(), { userData: { nightLight: 'point' } })
+    wall.add(lamp())
+    scene.add(wall, lamp(), lamp())
+    const count = () => {
+      const { spot, point, away } = nightLightsIn(scene)
+      return shaderLights({ spots: spot.length, points: point.length + away }, CARD)
+    }
+    const before = count()
+    wall.visible = false
+    expect(nightLightsIn(scene).point).toHaveLength(2)
+    expect(count()).toEqual(before)
   })
 })

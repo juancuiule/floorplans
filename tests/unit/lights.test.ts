@@ -13,7 +13,7 @@ const LIGHT = new RegExp(`(?:(?<!\\w)<|\\bnew )(?:THREE\\.)?((?:${KINDS})Light)\
 // come and go.
 const ALLOWED = {
   'scene/NightLight.tsx': ['pointLight'],
-  'scene/NightLights.tsx': ['pointLight'],
+  'scene/NightLights.tsx': ['PointLight'],
   'scene/Scene.tsx': ['hemisphereLight', 'ambientLight', 'directionalLight', 'spotLight'],
   'scene/shadersAhead.ts': ['HemisphereLight', 'AmbientLight', 'DirectionalLight', 'SpotLight', 'PointLight'],
 }
