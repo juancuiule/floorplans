@@ -132,6 +132,12 @@ _Avoid_: library (that is the artwork images)
 **Artwork library**:
 The images available to hang as artwork.
 
+**Thumbnail**:
+A small version of an artwork image, for the panel's grid, and for prints until something sharper is in.
+
+**Scene copy**:
+A lighter version of an artwork image with all the detail a print shows. Layouts never name it: they name the image.
+
 ## Viewing and editing aids
 
 **View preset**:

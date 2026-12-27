@@ -3,13 +3,13 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, promises as fs, rmSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import os, { tmpdir } from 'node:os'
 import path from 'node:path'
-import sharp from 'sharp'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import sharp, { type Sharp } from 'sharp'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '../../server/node'
 
-// Thumbnails of the artwork library, over the API on a temporary data folder.
+// Thumbnails and scene copies of the artwork library, over the API on a temporary data folder.
 // They are made in the background once the library has been quiet, so the tests
 // wait for the list to have them. Each test starts with an empty space.
 
@@ -17,6 +17,7 @@ interface Listed {
   name: string
   url: string
   thumbnail?: string
+  scene?: string
 }
 
 let root: string
@@ -42,15 +43,18 @@ const artwork = async (name: string, body: Uint8Array | string) => {
   await fs.writeFile(path.join(dir('artwork'), name), body)
 }
 const cached = () => fs.readdir(dir('thumbnails')).catch(() => [])
+/** The files of one image: its thumbnail and its scene copy. */
+const BOTH = 2
 const picture = (width: number, height: number, background = '#c04020') =>
   sharp({ create: { width, height, channels: 4, background } })
 const open = async (img: Listed) => sharp(Buffer.from(await (await fetch(base + img.thumbnail)).arrayBuffer()))
-const sizeOf = async (img: Listed) => {
-  const { width, height, format } = await (await open(img)).metadata()
+const openScene = async (img: Listed) => sharp(Buffer.from(await (await fetch(base + img.scene)).arrayBuffer()))
+const sizeOf = async (img: Listed, copy = open) => {
+  const { width, height, format } = await (await copy(img)).metadata()
   return [img.name, format, width, height]
 }
 
-const serve = async (config: { thumbnailsAfter: number }) => {
+const serve = async (config: { thumbnailsAfter: number; thumbnails?: boolean }) => {
   const api = await createApi({ dataDir: root, templatesDir: path.resolve('examples'), ...config })
   const s = http.createServer((req, res) => api(req, res, () => res.end()))
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
@@ -89,13 +93,13 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     await artwork('long.png', await picture(4000, 100).png().toBuffer())
     await artwork('photo.jpg', await picture(1200, 800).jpeg().withMetadata({ orientation: 6 }).toBuffer())
     await artwork('small.png', await picture(40, 30).png().toBuffer())
-    expect(await Promise.all((await listWhen(allReady)).map(sizeOf))).toEqual([
+    expect(await Promise.all((await listWhen(allReady)).map((i) => sizeOf(i)))).toEqual([
       ['a.avif', 'webp', 312, 208],
       ['a.gif', 'webp', 312, 208],
       ['a.jpg', 'webp', 312, 208],
       ['a.png', 'webp', 312, 208],
       ['a.webp', 'webp', 312, 208],
-      ['long.png', 'webp', 1024, 26],
+      ['long.png', 'webp', 1000, 25],
       ['photo.jpg', 'webp', 208, 312],
       ['small.png', 'webp', 40, 30],
     ])
@@ -121,7 +125,7 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     }
     expect(await cached()).toEqual([])
     await new Promise((r) => setTimeout(r, 2500))
-    expect(await cached()).toHaveLength(1)
+    expect(await cached()).toHaveLength(BOTH)
     await new Promise((r) => quiet.close(r))
   })
 
@@ -139,7 +143,7 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     await Promise.all(Array.from({ length: 12 }, list))
     const [img] = await listWhen(allReady)
     const files = await cached()
-    expect(files).toHaveLength(1)
+    expect(files).toHaveLength(BOTH)
     const made = await fs.stat(path.join(dir('thumbnails'), files[0]))
     await list()
     await new Promise((r) => setTimeout(r, 400))
@@ -156,33 +160,27 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     const [after] = await listWhen(allReady)
     expect(await sizeOf(after)).toEqual(['a.png', 'webp', 416, 208])
     expect((await fetch(base + before.thumbnail)).status).toBe(404)
-    expect(await cached()).toHaveLength(1)
+    expect((await fetch(base + before.scene)).status).toBe(404)
+    expect(await sizeOf(after, openScene)).toEqual(['a.png', 'webp', 600, 300])
+    expect(await cached()).toHaveLength(BOTH)
     await fs.rm(path.join(dir('artwork'), 'a.png'))
     expect(await list()).toEqual([])
     expect(await cached()).toEqual([])
   })
 
   it('leave out what they cannot be made of, and go on with the rest', async () => {
-    const noise = await sharp({
-      create: {
-        width: 400,
-        height: 400,
-        channels: 3,
-        background: '#888',
-        noise: { type: 'gaussian', mean: 128, sigma: 40 },
-      },
-    })
-      .png()
-      .toBuffer()
+    const cut = await noise(400, 400).png().toBuffer()
     await artwork('1 broken.png', 'not an image')
-    await artwork('2 cut.png', noise.subarray(0, noise.length / 2))
+    await artwork('2 cut.png', cut.subarray(0, cut.length / 2))
     await artwork('3 drawing.png', '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>')
     await artwork('4 huge.png', await picture(9000, 9000).png().toBuffer())
-    await artwork('5 huge.avif', await picture(4100, 4100).avif({ effort: 0 }).toBuffer())
-    await artwork('6 good.png', noise)
+    await artwork('5 huge.avif', await picture(2900, 2900).avif({ effort: 0 }).toBuffer())
+    await artwork('6 huge.gif', await picture(5000, 5000).gif({ effort: 1 }).toBuffer())
+    await artwork('7 huge.png', await picture(5000, 5000).png({ progressive: true }).toBuffer())
+    await artwork('8 good.png', cut)
     const images = await listWhen((l) => !!l.at(-1)?.thumbnail)
-    expect(images.filter((i) => i.thumbnail).map((i) => i.name)).toEqual(['6 good.png'])
-    expect(await cached()).toHaveLength(1)
+    expect(images.filter((i) => i.thumbnail).map((i) => i.name)).toEqual(['8 good.png'])
+    expect(await cached()).toHaveLength(BOTH)
   })
 
   it('are served only by the names they have', async () => {
@@ -197,6 +195,125 @@ describe('thumbnails', { timeout: 30_000 }, () => {
     await listWhen(allReady)
     await fetch(`${base}/api/spaces/${space}`, { method: 'DELETE' })
     await expect(fs.access(dir(''))).rejects.toThrow()
+  })
+})
+
+/** A picture no format stores in a few bytes. */
+const noise = (width: number, height: number) =>
+  sharp({
+    create: { width, height, channels: 3, background: '#888', noise: { type: 'gaussian', mean: 128, sigma: 40 } },
+  })
+/** Red on the left, and `right` as it is, clear pixels included. */
+const halves = (size: number, right: number[], share = 0.5) => {
+  const data = Buffer.from(
+    Array.from({ length: size * size }, (_, i) => (i % size < size * (1 - share) ? [200, 30, 30, 255] : right)).flat(),
+  )
+  return sharp(data, { raw: { width: size, height: size, channels: 4 } })
+    .png({ compressionLevel: 0 })
+    .toBuffer()
+}
+
+describe('making them', { timeout: 30_000 }, () => {
+  it('waits while the server is short of memory', async () => {
+    const free = vi.spyOn(os, 'freemem').mockReturnValue(100 * 1024 * 1024)
+    await artwork('a.png', await picture(300, 300).png().toBuffer())
+    const tight = await serve({ thumbnailsAfter: 0 })
+    await fetch(`${urlOf(tight)}/api/spaces/${space}/artwork`)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(free).toHaveBeenCalled()
+    expect(await cached()).toEqual([])
+    free.mockRestore()
+    await new Promise((r) => tight.close(r))
+  })
+
+  it('can be turned off: the list has the images, and the copies already made', async () => {
+    await artwork('a.png', await picture(300, 300).png().toBuffer())
+    await listWhen(allReady)
+    await artwork('b.png', await picture(300, 300).png().toBuffer())
+    const off = await serve({ thumbnailsAfter: 0, thumbnails: false })
+    const read = async () => (await (await fetch(`${urlOf(off)}/api/spaces/${space}/artwork`)).json()) as Listed[]
+    await read()
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((await read()).map((i) => !!i.scene)).toEqual([true, false])
+    await new Promise((r) => off.close(r))
+  })
+})
+
+describe('scene copies', { timeout: 30_000 }, () => {
+  it('have the size and proportions of the image, up to what a print can show', async () => {
+    await artwork('a.png', await noise(1001, 667).png().toBuffer())
+    await artwork('big.png', await picture(4001, 3001).png({ compressionLevel: 0 }).toBuffer())
+    await artwork('photo.jpg', await noise(900, 600).jpeg({ quality: 100 }).withMetadata({ orientation: 6 }).toBuffer())
+    await artwork('wide.png', await picture(8000, 300).png({ compressionLevel: 0 }).toBuffer())
+    const images = await listWhen(allReady)
+    const sizes = await Promise.all(images.map((i) => sizeOf(i, openScene)))
+    expect(sizes).toEqual([
+      ['a.png', 'webp', 1001, 667],
+      ['big.png', 'webp', 2048, 1536],
+      ['photo.jpg', 'webp', 600, 900],
+      ['wide.png', 'webp', 4080, 153],
+    ])
+    // A crop moves by less than half a pixel of either copy.
+    const [, big] = images
+    for (const [, , w, h] of [sizes[1], await sizeOf(big)] as number[][])
+      expect(Math.abs((h * 4001) / 3001 - w)).toBeLessThanOrEqual(0.5)
+  })
+
+  it('are left out when they are not clearly smaller: the scene shows the image after the thumbnail', async () => {
+    await artwork('light.webp', await noise(600, 600).webp({ quality: 20 }).toBuffer())
+    const [img] = await listWhen(allReady)
+    expect(img.scene).toBe(img.url)
+    expect(await cached()).toHaveLength(1)
+    await list()
+    await new Promise((r) => setTimeout(r, 400))
+    expect(await cached()).toHaveLength(1)
+  })
+
+  it('look on a wall like the image, clear pixels included, or the scene shows only the image', async () => {
+    await artwork('1 soft edge.png', await halves(300, [0, 0, 0, 0], 0.02))
+    await artwork('2 clear over black.png', await halves(300, [0, 0, 0, 0]))
+    await artwork('3 clear over white.png', await halves(300, [255, 255, 255, 0]))
+    await artwork('4 opaque.png', await halves(300, [255, 255, 255, 255]))
+    await artwork('5 cmyk.jpg', await noise(300, 300).toColourspace('cmyk').jpeg({ quality: 100 }).toBuffer())
+    const images = await listWhen(allReady)
+    expect(images.map((i) => !!i.scene)).toEqual([true, true, false, true, false])
+    for (const img of images.filter((i) => i.scene))
+      expect((await (await openScene(img)).metadata()).hasAlpha).toBe(false)
+  })
+
+  it('keep the numbers and the color profile of the image', async () => {
+    const data = await picture(300, 300, '#c04020').withIccProfile('p3').png({ compressionLevel: 0 }).toBuffer()
+    await artwork('p3.png', data)
+    const [img] = await listWhen(allReady)
+    // Its own reader converts to sRGB unless told to keep the profile.
+    const numbers = async (s: Sharp) => [...(await s.keepIccProfile().png().toBuffer().then(rawOf))]
+    const rawOf = (png: Buffer) =>
+      sharp(png)
+        .keepIccProfile()
+        .removeAlpha()
+        .raw()
+        .toBuffer()
+        .then((b) => b.subarray(0, 3))
+    const image = await numbers(sharp(data))
+    for (const copy of [await open(img), await openScene(img)]) {
+      expect((await copy.metadata()).icc).toBeDefined()
+      const got = await numbers(copy)
+      got.forEach((v, i) => expect(Math.abs(v - image[i])).toBeLessThanOrEqual(3))
+    }
+  })
+
+  it('are made for images that had only a thumbnail, which goes', async () => {
+    const body = await picture(600, 600).png().toBuffer()
+    await artwork('a.png', body)
+    const [{ thumbnail }] = await listWhen(allReady)
+    // What the version before left behind.
+    const old = path.basename(thumbnail!).replace(/-\d+\.webp$/, '-1.webp')
+    for (const f of await cached()) await fs.rm(path.join(dir('thumbnails'), f))
+    await fs.writeFile(path.join(dir('thumbnails'), old), 'old')
+    const [img] = await listWhen(allReady)
+    expect(img.scene).toMatch(/-scene\.webp$/)
+    expect(await cached()).toHaveLength(BOTH)
+    expect(await cached()).not.toContain(old)
   })
 })
 

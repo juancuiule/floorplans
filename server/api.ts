@@ -23,7 +23,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from 'effect/ht
 //   GET    /api/spaces/<s>/artwork                     the space's image library
 //   POST   /api/spaces/<s>/artwork?name=               upload one image (raw body)
 //   GET    /api/spaces/<s>/artwork/<name>              one image
-//   GET    /api/spaces/<s>/thumbnails/<thumbnail>      a small WebP of one, at the URL the list gives
+//   GET    /api/spaces/<s>/thumbnails/<thumbnail>      a lighter WebP of one, at the URLs the list gives
 //   …/references[/<name>]                             the same for floor plan images traced in the editor
 //   GET    /api/image?url=<link>                       a remote image for the TV screen
 
@@ -82,6 +82,8 @@ export const LibraryImage = Schema.Struct({
   url: Schema.String,
   /** URL of a small version, for artwork that has one ready. */
   thumbnail: Schema.optional(Schema.String),
+  /** URL of what the 3D scene shows after the thumbnail: a lighter copy, or the image itself when none is lighter. */
+  scene: Schema.optional(Schema.String),
 })
 export type LibraryImage = typeof LibraryImage.Type
 

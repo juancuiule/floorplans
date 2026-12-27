@@ -29,7 +29,7 @@ pnpm build && pnpm start                   # production: the built app and the A
 pnpm space:import examples/monoambiente    # a workspace folder as a new space; prints its link
 ```
 
-Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
+Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`). `THUMBNAILS=false` stops making thumbnails and scene copies: images without them are served in full.
 
 ## API
 
@@ -47,7 +47,7 @@ Both servers keep spaces in `FLOORPLAN_DATA` (default `storage/`).
 | `POST` · `PATCH` · `DELETE …/layouts[?file=<slug>]` | Save a new layout (`{ name, data? \| from? }`) · rename · delete a named one. |
 | `GET` · `POST /api/spaces/<s>/artwork[?name=…]` | List the space's images · upload one (raw body). |
 | `GET /api/spaces/<s>/artwork/<name>` | One image. |
-| `GET /api/spaces/<s>/thumbnails/<thumbnail>` | A small WebP of an artwork image, at the `thumbnail` URL the list gives once it is ready. Missing ones are made in the background when the library is listed or uploaded to. |
+| `GET /api/spaces/<s>/thumbnails/<copy>` | A lighter WebP of an artwork image, at the URLs the list gives once they are ready: `thumbnail`, a small one for the panel, and `scene`, one with all the detail a print shows (or the image itself, when no copy is clearly lighter). Missing ones are made in the background when the library is listed or uploaded to. |
 | `…/references[/<name>]` | The same for floor plan images traced in the editor (kept apart from the artwork). |
 | `GET /api/image?url=<link>` | A remote image for the TV screen (public http(s) only, 15 MB). |
 
@@ -81,6 +81,7 @@ The browser tests run one at a time (the scene is GPU-heavy and they time animat
 | `smoke` | Switches views, opens each panel tab and places an artwork, a plant, lamps and a desk through the UI, then checks the saved layout through the dev API; layouts menu, A/B, finishes. |
 | `walk-measure` | Walks through the flat (entry, passage, balcony, walls), measures on the floor and checks the clearance overlay. |
 | `walls` | Takes the hall ↔ main room wall out in the Room tab, checks the saved layout, walks through where it stood and puts it back. |
+| `print-copies` | Opens a wall of prints with their scene copies held back, then lets them in: no thumbnail stays, and 20 rounds of deleting, undoing and switching layouts leave the GPU with the textures it had. |
 | `panel` | Breaks and fixes a layout file by hand (saving pauses, then resumes) and checks the edit bar clears the panel on a phone. |
 | `shortcuts` | Every documented keyboard shortcut does what the shortcuts popover says. |
 | `align` | Hangs three artworks, Shift-selects them, aligns, distributes, groups, drags the group, undoes, checks the smart guides and hangs them as a gallery, asserting the saved layout at each step. |
